@@ -10,7 +10,8 @@ services:
     runtime: node
     plan: free
     buildCommand: corepack enable && pnpm install --frozen-lockfile
-    startCommand: pnpm --filter @nexo/ticket-service start
+    # node directly: pnpm/corepack at runtime cost memory and download pnpm on every restart
+    startCommand: cd apps/ticket-service && node --import tsx src/server.ts
     healthCheckPath: /health
     envVars:
       - key: TICKET_DATABASE_URL
@@ -19,13 +20,16 @@ services:
         generateValue: true
       - key: LEGACY_FAILURE_RATE
         value: "0.03"
+      # Embeddings via Hugging Face Inference API (the local model does not fit in 512 MB)
+      - key: HF_TOKEN
+        sync: false
 
   - type: web
     name: nexo-web
     runtime: node
     plan: free
     buildCommand: corepack enable && pnpm install --frozen-lockfile && pnpm --filter @nexo/web build
-    startCommand: pnpm --filter @nexo/web start
+    startCommand: cd apps/web && node_modules/.bin/next start --port $PORT
     healthCheckPath: /login
     envVars:
       - key: DATABASE_URL

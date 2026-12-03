@@ -125,7 +125,9 @@ Limite dos gratuitos: o OpenRouter limita os modelos `:free` por dia e **por cha
 O `render.yaml` cria o ticket-service, o web e um Postgres gratuitos:
 
 1. Render → **New → Blueprint** → escolha este repositório.
-2. Informe `ANTHROPIC_API_KEY` e `OPENROUTER_API_KEY` (fallback) e, depois que o ticket-service subir, `TICKET_SERVICE_URL` (a URL pública dele). `TICKET_SERVICE_TOKEN` e `SESSION_SECRET` são gerados pelo Render.
+2. Informe `HF_TOKEN` (ticket-service), `ANTHROPIC_API_KEY` e `OPENROUTER_API_KEY` (fallback) e, depois que o ticket-service subir, `TICKET_SERVICE_URL` (a URL pública dele). `TICKET_SERVICE_TOKEN` e `SESSION_SECRET` são gerados pelo Render.
+
+**Memória (512 MB no plano gratuito).** O modelo de embeddings local ocupa ~700 MB, então no deploy o mesmo `intfloat/multilingual-e5-small` roda pela Inference API da Hugging Face (`HF_TOKEN`). Os vetores são do mesmo modelo, e a biblioteca local nem é carregada. Medido: web ≈ 130 MB (≈ 300 MB com o Mastra carregado) e ticket-service ≈ 170 MB. Os serviços sobem com `node` direto, sem `pnpm` em runtime.
 
 **Proteção contra abuso e custo:** limite de 20 mensagens a cada 10 min por pessoa e 40 por IP, teto diário global (`DAILY_TURN_LIMIT`), 30 mensagens por sessão e 10 tentativas de login por minuto por IP. No plano gratuito do Render os serviços hibernam: a primeira requisição depois de um tempo parado demora para acordar.
 
