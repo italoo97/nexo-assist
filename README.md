@@ -98,16 +98,18 @@ Cada mensagem passa por um workflow Mastra de 5 passos. Cada passo vira uma linh
 
 **Principal: Claude Haiku** (`anthropic/claude-haiku-5-5`). É rápido (respostas em ~1–2 s), bom em saída estruturada e barato, o que combina com a exigência de respostas rápidas e uso consciente do modelo.
 
-**Fallback automático para modelos gratuitos** (via OpenRouter), na ordem:
-1. `nvidia/nemotron-3-ultra-550b-a55b:free`: entre os gratuitos testados, o que mais se aproximou do Haiku nesta tarefa (25/25 no eval);
-2. `nvidia/nemotron-3.5-lightning:free`;
-3. `baidu/ernie-5.5-flash-preview:free`.
+**Fallback automático**, na ordem:
+1. OpenRouter, modelos gratuitos:
+   1. `nvidia/nemotron-3-ultra-550b-a55b:free`: entre os gratuitos testados, o que mais se aproximou do Haiku nesta tarefa (25/25 no eval);
+   2. `nvidia/nemotron-3.5-lightning:free`;
+   3. `baidu/ernie-5.5-flash-preview:free`.
+2. Hugging Face (`huggingface/openai/gpt-oss-120b`, com o mesmo `HF_TOKEN` dos embeddings): **outra cota, independente do OpenRouter**, descontada dos créditos mensais da conta.
 
 O Mastra tenta o principal e passa para o próximo modelo em limite de uso, erro 5xx ou timeout (`model: [{ model, maxRetries }]`). O trace de cada resposta mostra **qual modelo respondeu de fato**. Testei o mecanismo com dois provedores falsos compatíveis com a API da OpenAI: o primeiro devolvendo 429 e o segundo respondendo, tanto em `generate` quanto em `stream`.
 
 **Detalhe importante:** a Mastra não troca de modelo em erro de autenticação (401). Por isso `modelChain()` monta a cadeia só com os modelos cuja chave de provedor está configurada: sem `ANTHROPIC_API_KEY`, o app roda direto nos gratuitos, sem quebrar. A cadeia é configurável por `NEXO_MODEL` e `NEXO_FALLBACK_MODELS`.
 
-Limite dos gratuitos: o OpenRouter limita os modelos `:free` por dia e **por chave, somando todos eles**, então os fallbacks gratuitos cobrem picos e quedas, não volume. O volume fica com o Haiku.
+Limites: o OpenRouter limita os modelos `:free` por dia e **por chave, somando todos eles**, e a Hugging Face tem um crédito mensal pequeno no plano gratuito. Os fallbacks cobrem picos e quedas, não volume. O volume fica com o Haiku.
 
 **Custo por conversa.** São no máximo 2 chamadas por mensagem livre: entendimento (~1,9 mil tokens de entrada) e resposta. Cliques em opções usam 1 chamada. A busca na central de ajuda usa embeddings locais (`intfloat/multilingual-e5-small`), sem custo por chamada. O prompt leva só a lista compacta dos chamados, os artigos recuperados e as últimas 6 mensagens, não o histórico inteiro.
 
@@ -125,7 +127,7 @@ Limite dos gratuitos: o OpenRouter limita os modelos `:free` por dia e **por cha
 O `render.yaml` cria o ticket-service, o web e um Postgres gratuitos:
 
 1. Render → **New → Blueprint** → escolha este repositório.
-2. Informe `HF_TOKEN` (ticket-service), `ANTHROPIC_API_KEY` e `OPENROUTER_API_KEY` (fallback) e, depois que o ticket-service subir, `TICKET_SERVICE_URL` (a URL pública dele). `TICKET_SERVICE_TOKEN` e `SESSION_SECRET` são gerados pelo Render.
+2. Informe `HF_TOKEN` (nos dois serviços: embeddings no ticket-service e último fallback de LLM no web), `ANTHROPIC_API_KEY` e `OPENROUTER_API_KEY` e, depois que o ticket-service subir, `TICKET_SERVICE_URL` (a URL pública dele). `TICKET_SERVICE_TOKEN` e `SESSION_SECRET` são gerados pelo Render.
 
 **Memória (512 MB no plano gratuito).** O modelo de embeddings local ocupa ~700 MB, então no deploy o mesmo `intfloat/multilingual-e5-small` roda pela Inference API da Hugging Face (`HF_TOKEN`). Os vetores são do mesmo modelo, e a biblioteca local nem é carregada. Medido: web ≈ 130 MB (≈ 300 MB com o Mastra carregado) e ticket-service ≈ 170 MB. Os serviços sobem com `node` direto, sem `pnpm` em runtime.
 

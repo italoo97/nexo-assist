@@ -40,10 +40,12 @@ services:
         sync: false
       - key: SESSION_SECRET
         generateValue: true
-      # Haiku first, free OpenRouter models as fallbacks (see README > Modelo)
+      # Haiku first, then free OpenRouter models, then Hugging Face (see README > Modelo)
       - key: ANTHROPIC_API_KEY
         sync: false
       - key: OPENROUTER_API_KEY
+        sync: false
+      - key: HF_TOKEN
         sync: false
       - key: DAILY_TURN_LIMIT
         value: "300"

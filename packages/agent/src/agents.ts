@@ -2,17 +2,22 @@ import { Agent } from '@mastra/core/agent'
 import { RESPOND_INSTRUCTIONS } from './respond'
 import { UNDERSTAND_INSTRUCTIONS } from './understand'
 
-/** Claude Haiku first; free models take over on rate limits, 5xx or timeouts. */
+/**
+ * Claude Haiku first. On rate limits, 5xx or timeouts: free OpenRouter models, then
+ * Hugging Face (a separate quota, billed against the account's monthly credits).
+ */
 export const DEFAULT_PRIMARY = 'anthropic/claude-haiku-5-5'
 export const DEFAULT_FALLBACKS = [
   'openrouter/nvidia/nemotron-3-ultra-550b-a55b:free',
   'openrouter/nvidia/nemotron-3.5-lightning:free',
   'openrouter/baidu/ernie-5.5-flash-preview:free',
+  'huggingface/openai/gpt-oss-120b',
 ]
 
 const KEY_FOR_PROVIDER: Record<string, string> = {
   anthropic: 'ANTHROPIC_API_KEY',
   openrouter: 'OPENROUTER_API_KEY',
+  huggingface: 'HF_TOKEN',
   openai: 'OPENAI_API_KEY',
   google: 'GOOGLE_GENERATIVE_AI_API_KEY',
 }

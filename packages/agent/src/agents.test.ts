@@ -2,16 +2,23 @@ import { describe, expect, it } from 'vitest'
 import { DEFAULT_FALLBACKS, DEFAULT_PRIMARY, modelChain } from './agents'
 
 describe('model chain', () => {
-  it('uses Haiku first and the free models as fallbacks when both keys exist', () => {
-    expect(modelChain({ ANTHROPIC_API_KEY: 'a', OPENROUTER_API_KEY: 'o' })).toEqual([
-      DEFAULT_PRIMARY,
-      ...DEFAULT_FALLBACKS,
+  it('orders the chain Haiku, then OpenRouter, then Hugging Face', () => {
+    const chain = modelChain({ ANTHROPIC_API_KEY: 'a', OPENROUTER_API_KEY: 'o', HF_TOKEN: 'h' })
+    expect(chain).toEqual([DEFAULT_PRIMARY, ...DEFAULT_FALLBACKS])
+    expect(chain.map((m) => m.split('/')[0])).toEqual([
+      'anthropic',
+      'openrouter',
+      'openrouter',
+      'openrouter',
+      'huggingface',
     ])
   })
 
   it('skips models whose provider key is missing instead of failing on a 401', () => {
-    expect(modelChain({ OPENROUTER_API_KEY: 'o' })).toEqual(DEFAULT_FALLBACKS)
+    const openrouterOnly = DEFAULT_FALLBACKS.filter((m) => m.startsWith('openrouter/'))
+    expect(modelChain({ OPENROUTER_API_KEY: 'o' })).toEqual(openrouterOnly)
     expect(modelChain({ ANTHROPIC_API_KEY: 'a' })).toEqual([DEFAULT_PRIMARY])
+    expect(modelChain({ HF_TOKEN: 'h' })).toEqual(['huggingface/openai/gpt-oss-120b'])
   })
 
   it('honours NEXO_MODEL and NEXO_FALLBACK_MODELS without duplicates', () => {
