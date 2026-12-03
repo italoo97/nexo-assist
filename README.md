@@ -87,6 +87,26 @@ Cada mensagem passa por um workflow Mastra de 5 passos. Cada passo vira uma linh
 
 **Transferência.** A conversa passa a `waiting_analyst` com um resumo do caso, o motivo e o prazo de contato. A partir daí o agent **não é chamado**: as mensagens do funcionário são salvas e chegam ao analista. O analista assume (o agent continua pausado), devolve ao agent (o estado é zerado) ou encerra. A transferência da conversa não depende do legado: se anotar no chamado falhar, a conversa chega ao analista mesmo assim.
 
+## Tempo real entre funcionário e analista
+
+Quando a conversa está com uma pessoa, as mensagens, as mudanças de estado (transferida, assumida, devolvida, encerrada) e o **"digitando…"** chegam na hora, por **SSE + `LISTEN/NOTIFY` do Postgres** (`apps/web/src/server/realtime.ts`):
+
+- toda escrita passa por `addMessage`/`updateConversation`, que publicam um evento num único canal do Postgres (`nexo_events`); cada instância do app faz `LISTEN` nele e distribui para as suas conexões SSE;
+- o evento só diz **o que mudou** ("a conversa X mudou", "Ana está digitando"), nunca o conteúdo. O cliente busca os dados de novo pelas rotas normais, que conferem sessão e papel. Assim nada vaza por quem está ouvindo;
+- o funcionário só recebe eventos das **próprias** conversas, e o stream do console só aceita analistas;
+- o "digitando…" é um POST com throttle (no máximo um a cada 3 s), não é persistido e só vale em conversa com pessoa;
+- reconexão automática do `EventSource` e polling de 30 s como rede de segurança; no dev (PGlite, um processo só), o mesmo barramento roda em memória.
+
+Testei o caminho de produção com um Postgres real: os eventos chegam aos dois lados, outra funcionária conectada não recebe nada e o "digitando…" funciona nos dois sentidos.
+
+**Abordagens consideradas**
+
+| | Por que considerei | Por que não escolhi agora |
+|---|---|---|
+| **Cloudflare Durable Objects** | Um objeto por conversa com WebSocket: estado e conexões juntos, baixa latência na borda e isolamento natural (cada conversa no seu próprio objeto) | Exigiria uma segunda plataforma (o app roda em Node no Render), outro deploy, autenticação compartilhada entre os dois e uma **segunda fonte de estado** para sincronizar com o Postgres, que já guarda mensagens e modo da conversa. Faz sentido se o produto migrar para a Cloudflare ou se o tempo real virar o centro do produto |
+| **WebSocket** | Canal bidirecional, ideal para presença, "digitando…", confirmação de leitura e alta frequência de eventos | O que faltava era só **servidor → cliente**: o envio já é POST, com sessão, validação e rate limit. O App Router do Next não aceita upgrade de WebSocket (exigiria servidor customizado ou serviço à parte), e reconexão, heartbeat e proteção de origem (CSWSH) ficariam por nossa conta. Eu migraria se presença e eventos em alta frequência ganhassem peso, provavelmente num serviço dedicado |
+| **SSE + `LISTEN/NOTIFY`** (escolhida) | Nativo no Next (o mesmo mecanismo do streaming do agent), usa o cookie de sessão, reconecta sozinho, escala para várias instâncias pelo Postgres | Unidirecional (o envio segue por POST) e uma conexão aberta por aba |
+
 ## Como garanti a qualidade das decisões
 
 - **Política testada sem LLM.** `decide.test.ts` reproduz as Telas 2 e 3 e cada regra do Anexo A com o entendimento mockado: fluxo de abertura, duplicidade, reabertura, crítico → N2, vencido → oferta, privacidade, escopo, confiança baixa. Roda em milissegundos no `pnpm test`.
@@ -162,14 +182,14 @@ O `render.yaml` cria o ticket-service, o web e um Postgres gratuitos:
 | Busca antes do LLM | O modelo vê os artigos candidatos e decide se se aplicam numa só chamada | Busca roda em toda mensagem livre (local, ~20 ms) |
 | Haiku + fallback gratuito | Rápido no caminho normal e continua respondendo se o provedor principal limitar ou cair | Respostas do fallback são mais lentas (~10 s) e um pouco menos precisas; a troca custa alguns segundos |
 | PGlite no dev | `pnpm dev` sem Docker nem Postgres instalado | Um processo por diretório; exige shutdown limpo (implementado) |
-| Polling de 3 s no console e na espera por analista | Simples e suficiente para o volume do desafio | Em escala: SSE ou `LISTEN/NOTIFY` |
+| SSE + `LISTEN/NOTIFY` no tempo real humano | Sem infraestrutura nova, seguro (eventos sem conteúdo) e escala por instância | Unidirecional; presença em alta frequência pediria WebSocket (ver Tempo real) |
 | Rate limit e lock em memória | Uma instância no deploy | Com várias instâncias: Redis e lock de linha no banco |
 
 ## O que faria com mais tempo
 
 - Rodar o eval no CI a cada mudança de prompt, comparando com o resultado anterior, e ampliar os casos com conversas reais anonimizadas.
 - Reavaliar a confiança com uma segunda opinião barata nos casos de 0,5–0,7, antes de transferir.
-- Notificações em tempo real para o analista (SSE/`LISTEN NOTIFY`) e indicador de SLA da conversa transferida.
+- Indicador de SLA da conversa transferida e presença (online/offline) do funcionário no console.
 - Calendário de feriados no cálculo de horas úteis.
 - Métricas do produto a partir dos traces: % resolvido sem fila, taxa de transferência por motivo, custo e latência por conversa.
 - Testes end-to-end com Playwright para as 5 telas.

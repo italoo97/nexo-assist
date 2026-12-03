@@ -2,6 +2,7 @@ import 'server-only'
 import { randomUUID } from 'node:crypto'
 import { and, asc, desc, eq, ne, sql } from 'drizzle-orm'
 import { getDb } from './db'
+import { publish } from './realtime'
 import {
   type Conversation,
   type ConversationMode,
@@ -68,7 +69,23 @@ export async function addMessage(m: typeof messages.$inferInsert): Promise<Messa
     })
     .where(eq(conversations.id, m.conversationId))
   if (!row) throw new Error('could not save message')
+  await notifyChanged(m.conversationId)
   return row
+}
+
+/** Every write goes through addMessage/updateConversation, so every change is announced here. */
+async function notifyChanged(conversationId: string) {
+  const db = await getDb()
+  const [c] = await db
+    .select({ employeeId: conversations.employeeId })
+    .from(conversations)
+    .where(eq(conversations.id, conversationId))
+  // Best effort: real-time is a convenience, the write already succeeded.
+  if (c) {
+    await publish({ type: 'changed', conversationId, employeeId: c.employeeId }).catch((e) =>
+      console.error('[realtime]', e),
+    )
+  }
 }
 
 export async function updateConversation(
@@ -80,6 +97,7 @@ export async function updateConversation(
     .update(conversations)
     .set({ ...patch, updatedAt: new Date() })
     .where(eq(conversations.id, id))
+  await notifyChanged(id)
 }
 
 // ---------- analyst console ----------

@@ -4,6 +4,7 @@ import { ArrowUp, Headset, Loader2, RotateCcw } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { startNewConversation } from '@/app/(employee)/actions'
+import { useLive, useTyping, useTypingSignal } from '../live'
 import { AgentBody, SystemLine } from './message'
 import type {
   ChatMessage,
@@ -104,13 +105,24 @@ export function ChatView({ initial, firstName }: Props) {
     setCount(data.conversation?.employeeMessages ?? 0)
   }, [])
 
-  // While a person owns the conversation, poll for their replies.
-  // ponytail: 3s polling; swap for SSE/LISTEN-NOTIFY if analysts multiply.
-  useEffect(() => {
-    if (mode === 'agent' || busy) return
-    const id = setInterval(refresh, 3000)
-    return () => clearInterval(id)
-  }, [mode, busy, refresh])
+  // Analyst replies and hand-off changes arrive in real time (SSE). During our own agent turn
+  // the stream already drives the screen, and we refresh when it ends.
+  const busyRef = useRef(false)
+  busyRef.current = busy
+  const { typing, mark, clear } = useTyping()
+  const signalTyping = useTypingSignal()
+  useLive(
+    '/api/conversation/events',
+    (e) => {
+      if (e.type === 'typing') return mark(e.conversationId, e.name)
+      clear(e.conversationId)
+      if (!busyRef.current) void refresh()
+    },
+    () => {
+      if (!busyRef.current && mode !== 'agent') void refresh()
+    },
+  )
+  const someoneTyping = Object.values(typing)[0]
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: scroll whenever new content arrives
   useEffect(() => {
@@ -297,6 +309,11 @@ export function ChatView({ initial, firstName }: Props) {
         {mode === 'analyst' && (
           <Banner tone="violet">{analystName ?? 'Um analista'} está atendendo você agora.</Banner>
         )}
+        {someoneTyping && mode === 'analyst' && (
+          <p className="text-[12.5px] text-violet-text" aria-live="polite">
+            {someoneTyping} está digitando…
+          </p>
+        )}
         {atLimit ? (
           <div className="flex items-center justify-between gap-3 rounded-xl border border-rule bg-desk px-4 py-3 text-[13.5px]">
             Você chegou ao limite de {initial.limit} mensagens nesta sessão.
@@ -326,7 +343,10 @@ export function ChatView({ initial, firstName }: Props) {
               rows={1}
               value={draft}
               maxLength={2000}
-              onChange={(e) => setDraft(e.target.value)}
+              onChange={(e) => {
+                setDraft(e.target.value)
+                if (mode === 'waiting_analyst' || mode === 'analyst') signalTyping()
+              }}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' && !e.shiftKey && !e.metaKey && !e.ctrlKey) {
                   e.preventDefault()

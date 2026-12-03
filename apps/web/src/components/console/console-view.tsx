@@ -14,6 +14,7 @@ import {
 import { logout } from '@/app/login/actions'
 import { SystemLine } from '../chat/message'
 import type { ChatMessage } from '../chat/types'
+import { useLive, useTyping, useTypingSignal } from '../live'
 import { initials, NexoMark } from '../logo'
 import { fmtDate, fmtTime, StatusBadge } from '../ticket-ui'
 import { StepLine, TraceDetails } from '../trace'
@@ -61,15 +62,6 @@ const when = (iso: string) => {
   return Date.now() - d.getTime() < 86_400_000 ? fmtTime(iso) : fmtDate(iso)
 }
 
-// ponytail: 3s polling for list and open conversation; push (SSE / LISTEN-NOTIFY) when the desk grows.
-function usePoll(fn: () => Promise<void>, ms = 3000) {
-  useEffect(() => {
-    void fn()
-    const id = setInterval(() => void fn(), ms)
-    return () => clearInterval(id)
-  }, [fn, ms])
-}
-
 export function ConsoleView({
   me,
 }: {
@@ -82,12 +74,41 @@ export function ConsoleView({
   const [detail, setDetail] = useState<ConsoleDetail | null>(null)
 
   const loadList = useCallback(async () => setList(await listConversations(filter, q)), [filter, q])
-  usePoll(loadList)
-
   const loadDetail = useCallback(async () => {
     if (selected) setDetail(await conversationDetail(selected))
   }, [selected])
-  usePoll(loadDetail)
+  useEffect(() => {
+    void loadList()
+  }, [loadList])
+  useEffect(() => {
+    void loadDetail()
+  }, [loadDetail])
+
+  // Real time (SSE): one agent turn emits a few events, so reloads are debounced.
+  const { typing, mark, clear } = useTyping()
+  const selectedRef = useRef(selected)
+  selectedRef.current = selected
+  const pending = useRef<{ timer?: ReturnType<typeof setTimeout>; detail: boolean }>({
+    detail: false,
+  })
+  const reloadSoon = (detail: boolean) => {
+    pending.current.detail ||= detail
+    clearTimeout(pending.current.timer)
+    pending.current.timer = setTimeout(() => {
+      void loadList()
+      if (pending.current.detail) void loadDetail()
+      pending.current.detail = false
+    }, 250)
+  }
+  useLive(
+    '/api/console/events',
+    (e) => {
+      if (e.type === 'typing') return mark(e.conversationId, e.name)
+      clear(e.conversationId)
+      reloadSoon(e.conversationId === selectedRef.current)
+    },
+    () => reloadSoon(true),
+  )
 
   // Open the first conversation waiting for someone.
   useEffect(() => {
@@ -204,8 +225,14 @@ export function ConsoleView({
                       </span>
                     </span>
                     <span className="block truncate text-[13px] text-ink-2">
-                      {c.last?.role === 'agent' && 'Nexo: '}
-                      {c.last?.text ?? '—'}
+                      {typing[c.id] ? (
+                        <span className="text-success-text">digitando…</span>
+                      ) : (
+                        <>
+                          {c.last?.role === 'agent' && 'Nexo: '}
+                          {c.last?.text ?? '—'}
+                        </>
+                      )}
                     </span>
                     <span className={`block truncate text-xs font-medium ${tone}`}>{line}</span>
                   </span>
@@ -217,7 +244,13 @@ export function ConsoleView({
       </section>
 
       {detail ? (
-        <Conversation key={detail.conversation.id} detail={detail} me={me} onChange={refreshAll} />
+        <Conversation
+          key={detail.conversation.id}
+          detail={detail}
+          me={me}
+          onChange={refreshAll}
+          typingName={typing[detail.conversation.id]}
+        />
       ) : (
         <div className="grid flex-1 place-items-center bg-canvas text-[13.5px] text-ink-3">
           Selecione uma conversa
@@ -231,13 +264,16 @@ function Conversation({
   detail,
   me,
   onChange,
+  typingName,
 }: {
   detail: ConsoleDetail
   me: { id: string; name: string }
   onChange: () => Promise<void>
+  typingName?: string | undefined
 }) {
   const { conversation: c, messages, tickets } = detail
   const [text, setText] = useState('')
+  const signalTyping = useTypingSignal(c.id)
   const [pending, start] = useTransition()
   const endRef = useRef<HTMLDivElement>(null)
   const mine = c.mode === 'analyst' && c.analystId === me.id
@@ -332,6 +368,11 @@ function Conversation({
         </div>
 
         <footer className="border-t border-rule bg-paper px-5 py-3">
+          {typingName && (
+            <p className="mb-2 text-[12.5px] text-success-text" aria-live="polite">
+              {typingName} está digitando…
+            </p>
+          )}
           {mine ? (
             <form
               onSubmit={(e) => {
@@ -346,7 +387,10 @@ function Conversation({
               <input
                 id="analyst-composer"
                 value={text}
-                onChange={(e) => setText(e.target.value)}
+                onChange={(e) => {
+                  setText(e.target.value)
+                  signalTyping()
+                }}
                 placeholder={`Responder para ${first}…`}
                 className="flex-1 bg-transparent text-[14.5px] outline-none"
               />

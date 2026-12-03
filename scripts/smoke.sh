@@ -32,6 +32,8 @@ expect "web: login page renders"                200 "$(status http://localhost:3
 expect "web: chat API rejects anonymous calls"  401 "$(status -X POST -H 'content-type: application/json' -d '{"text":"oi"}' http://localhost:3000/api/chat)"
 expect "web: chat page redirects to login"      307 "$(status http://localhost:3000/)"
 expect "web: console redirects to login"        307 "$(status http://localhost:3000/console)"
+expect "web: chat event stream needs a session"  401 "$(status -m 5 http://localhost:3000/api/conversation/events)"
+expect "web: console event stream needs a session" 401 "$(status -m 5 http://localhost:3000/api/console/events)"
 expect "tickets: rejects calls without token"   401 "$(status http://localhost:4000/tickets)"
 expect "tickets: employee sees own tickets"     5   "$(curl -s "${AUTH[@]}" -H 'x-actor-id: e-ana' http://localhost:4000/tickets | node -p 'JSON.parse(require("fs").readFileSync(0)).length')"
 expect "tickets: other employee's ticket is 404" 404 "$(status "${AUTH[@]}" -H 'x-actor-id: e-ana' http://localhost:4000/tickets/INC-20330)"
