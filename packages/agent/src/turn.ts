@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { RequestContext } from '@mastra/core/request-context'
 import { createStep, createWorkflow } from '@mastra/core/workflows'
 import { dueAt, labels, SLA, type SupportTeam, type Ticket, type TicketDraft } from '@nexo/domain'
@@ -19,8 +20,8 @@ export interface TurnInput {
   action: UserAction | null
   pending: Pending | null
   history: { role: 'user' | 'assistant'; text: string }[]
-  /** Stable per message: makes ticket creation idempotent across retries. */
-  messageId: string
+  /** Scopes idempotency keys: the same draft in the same conversation creates one ticket, however many retries. */
+  conversationId: string
 }
 
 /** One line above the answer ("consultou seus chamados"), with the detail behind it. */
@@ -310,7 +311,7 @@ const actStep = createStep({
             r,
             'create',
             'criou o chamado',
-            () => r.client.createTicket(me, draft, s.input.messageId),
+            () => r.client.createTicket(me, draft, idempotencyKey(s.input.conversationId, draft)),
             (t) => t.id,
           )
           s.cards.push({ kind: 'ticket', ticket: t, overdue: false, dueAt: dueAtIso(t) })
@@ -404,6 +405,16 @@ const respondStep = createStep({
     const r = rt(requestContext)
     const s = r.state
     const d = s.decided as Decided
+    // What was checked before deciding, so the reply can say it in half a sentence (prototype, Tela 2).
+    const u = s.understood
+    if (u?.source === 'model') {
+      s.facts.checked = {
+        understood: u.reason,
+        helpArticlesConsidered: s.articles.map((a) => a.title),
+        articleApplies: u.kbArticleId !== null,
+        relatedTicket: u.ticketId,
+      }
+    }
     const brief = `Funcionário: ${s.input.employee.name}
 Mensagem: """${s.input.message}"""
 Decisão: ${JSON.stringify(d.decision)}
@@ -449,12 +460,13 @@ export async function* runTurn(input: TurnInput, deps: TurnDeps): AsyncGenerator
     usage: { inputTokens: 0, outputTokens: 0 },
   }
   const runtime: Runtime = { deps, state, emit: push, client: undefined as unknown as TicketClient }
+  let retries = 0
   runtime.client = deps.makeClient({
     onRetry: (attempt) =>
       void push({
         type: 'step',
         step: {
-          id: `retry-${attempt}`,
+          id: `retry-${++retries}`,
           label: 'sistema de chamados instável, tentando de novo',
           status: 'done',
           detail: `tentativa ${attempt + 1}`,
@@ -561,6 +573,11 @@ function ticketFacts(t: Ticket, now: Date) {
     sla: SLA[t.priority].label,
   }
 }
+
+const idempotencyKey = (conversationId: string, draft: TicketDraft) =>
+  createHash('sha256')
+    .update(`${conversationId}:${JSON.stringify(draft)}`)
+    .digest('hex')
 
 const dueAtIso = (t: Ticket) => dueAt(t.priority, new Date(t.updatedAt)).toISOString()
 

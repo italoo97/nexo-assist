@@ -6,7 +6,11 @@
     "node": ">=22"
   },
   "scripts": {
+    "dev": "pnpm --parallel --filter \"./apps/*\" dev",
+    "build": "pnpm --filter @nexo/web build",
+    "start": "pnpm --parallel --filter \"./apps/*\" start",
     "test": "vitest run",
+    "eval": "pnpm --filter @nexo/agent eval",
     "typecheck": "pnpm -r typecheck",
     "lint": "biome check .",
     "format": "biome check --write ."
