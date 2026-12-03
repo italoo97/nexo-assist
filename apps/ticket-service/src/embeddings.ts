@@ -53,8 +53,15 @@ let extractor: Promise<FeatureExtractionPipeline> | undefined
 
 async function embedLocal(input: string): Promise<number[]> {
   // Imported lazily: the library alone costs ~230 MB of memory, which remote providers never pay.
-  extractor ??= import('@huggingface/transformers').then(({ pipeline }) =>
-    pipeline('feature-extraction', 'Xenova/multilingual-e5-small', { dtype: 'q8' }),
+  // A devDependency: production installs (--prod) skip its ~450 MB of ONNX runtimes.
+  extractor ??= import('@huggingface/transformers').then(
+    ({ pipeline }) =>
+      pipeline('feature-extraction', 'Xenova/multilingual-e5-small', { dtype: 'q8' }),
+    () => {
+      throw new Error(
+        'EMBEDDINGS=local needs dev dependencies (pnpm install without --prod); use EMBEDDINGS=gemini in production',
+      )
+    },
   )
   const out = await (await extractor)(input, { pooling: 'mean', normalize: true })
   return Array.from(out.data as Float32Array)

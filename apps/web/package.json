@@ -30,6 +30,7 @@
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19",
     "drizzle-kit": "^0.31.11",
-    "tailwindcss": "^4.3.5"
+    "tailwindcss": "^4.3.5",
+    "typescript": "^5.9.3"
   }
 }

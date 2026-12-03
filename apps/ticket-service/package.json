@@ -12,7 +12,6 @@
     "@electric-sql/pglite": "^0.6.1",
     "@electric-sql/pglite-pgvector": "^0.1.1",
     "@hono/node-server": "^2.1.11",
-    "@huggingface/transformers": "^4.3.2",
     "@nexo/domain": "workspace:*",
     "drizzle-orm": "^0.45.4",
     "hono": "^4.13.23",
@@ -21,6 +20,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@huggingface/transformers": "^4.3.2",
     "@types/node": "^22",
     "@types/pg": "^8",
     "drizzle-kit": "^0.31.11"
