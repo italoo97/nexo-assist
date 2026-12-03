@@ -87,6 +87,15 @@ Cada mensagem passa por um workflow Mastra de 5 passos. Cada passo vira uma linh
 
 **Transferência.** A conversa passa a `waiting_analyst` com um resumo do caso, o motivo e o prazo de contato. A partir daí o agent **não é chamado**: as mensagens do funcionário são salvas e chegam ao analista. O analista assume (o agent continua pausado), devolve ao agent (o estado é zerado) ou encerra. A transferência da conversa não depende do legado: se anotar no chamado falhar, a conversa chega ao analista mesmo assim.
 
+## Fila do analista
+
+O console funciona como uma fila de atendimento (`apps/web/src/server/console-queue.ts`, com testes):
+
+- **Abas por tipo:** Todas · Aguardando · Minhas · Agent · Encerradas, cada uma com contador; o ícone de conversas mostra quantas aguardam alguém.
+- **Fila justa:** em *Aguardando*, quem espera **há mais tempo fica no topo** (primeiro a chegar, primeiro a ser atendido), com "aguardando há 12 min" atualizando sozinho. Em *Todas*, as que aguardam ficam fixadas no topo nessa ordem, depois as minhas com mensagem sem resposta e, por fim, o resto por atividade recente.
+- **Destaque como conversa não lida:** o que precisa de uma pessoa (ninguém assumiu, ou é minha e o funcionário está esperando resposta) aparece em negrito, com barra lateral e **contador de mensagens sem resposta**, isto é, as mensagens do funcionário desde a última resposta do agent ou do analista, calculadas numa única query.
+- Conversas em que o agent pediu ajuda mostram a confiança ("agent pediu ajuda (41%)") e o resumo do caso no topo da conversa.
+
 ## Tempo real entre funcionário e analista
 
 Quando a conversa está com uma pessoa, as mensagens, as mudanças de estado (transferida, assumida, devolvida, encerrada) e o **"digitando…"** chegam na hora, por **SSE + `LISTEN/NOTIFY` do Postgres** (`apps/web/src/server/realtime.ts`):

@@ -3,9 +3,9 @@
 import type { Ticket } from '@nexo/domain'
 import { z } from 'zod'
 import type { ChatMessage } from '@/components/chat/types'
+import type { ConsoleTab } from '@/server/console-queue'
 import {
   addMessage,
-  type ConsoleFilter,
   getConversation,
   listForConsole,
   listMessages,
@@ -16,9 +16,9 @@ import { requireRole } from '@/server/session'
 
 const plain = <T>(v: T) => JSON.parse(JSON.stringify(v)) as T
 
-export async function listConversations(filter: ConsoleFilter, q: string) {
+export async function listConversations(tab: ConsoleTab, q: string) {
   const me = await requireRole('analyst')
-  return plain(await listForConsole(me.id, filter, q.slice(0, 100)))
+  return plain(await listForConsole(me.id, tab, q.slice(0, 100)))
 }
 export type ConsoleList = Awaited<ReturnType<typeof listConversations>>
 

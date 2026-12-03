@@ -1,6 +1,7 @@
 import 'server-only'
 import { randomUUID } from 'node:crypto'
 import { and, asc, desc, eq, ne, sql } from 'drizzle-orm'
+import { type ConsoleTab, inTab, needsAttention, sortQueue, tabCounts } from './console-queue'
 import { getDb } from './db'
 import { publish } from './realtime'
 import {
@@ -102,9 +103,7 @@ export async function updateConversation(
 
 // ---------- analyst console ----------
 
-export type ConsoleFilter = 'all' | 'waiting' | 'agent' | 'mine'
-
-export async function listForConsole(analystId: string, filter: ConsoleFilter, q: string) {
+export async function listForConsole(analystId: string, tab: ConsoleTab, q: string) {
   const db = await getDb()
   const rows = await db
     .select()
@@ -120,29 +119,39 @@ export async function listForConsole(analystId: string, filter: ConsoleFilter, q
     .from(messages)
     .orderBy(messages.conversationId, desc(messages.id))
   const lastBy = new Map(last.map((m) => [m.conversationId, m]))
+  // Employee messages after the last reply (agent or analyst): the "unread" badge.
+  const unreadRows = (await db.execute(sql`
+    select m.conversation_id as id, count(*)::int as unread
+    from messages m
+    where m.role = 'employee'
+      and m.id > coalesce((
+        select max(r.id) from messages r
+        where r.conversation_id = m.conversation_id and r.role in ('agent', 'analyst')
+      ), 0)
+    group by m.conversation_id
+  `)) as unknown as { rows: { id: string; unread: number }[] }
+  const unreadBy = new Map(unreadRows.rows.map((r) => [r.id, Number(r.unread)]))
+
+  const entries = rows.map((c) => ({
+    ...c,
+    last: lastBy.get(c.id) ?? null,
+    unread: unreadBy.get(c.id) ?? 0,
+    waitingSince: c.handoff?.at ?? null,
+  }))
   const needle = q.trim().toLowerCase()
-  const counts = { all: rows.length, waiting: 0, agent: 0, mine: 0 }
-  for (const c of rows) {
-    if (c.mode === 'waiting_analyst') counts.waiting++
-    if (c.mode === 'agent') counts.agent++
-    if (c.mode === 'analyst' && c.analystId === analystId) counts.mine++
-  }
-  const items = rows
-    .filter((c) => {
-      if (filter === 'waiting') return c.mode === 'waiting_analyst'
-      if (filter === 'agent') return c.mode === 'agent'
-      if (filter === 'mine') return c.mode === 'analyst' && c.analystId === analystId
-      return true
-    })
-    .filter(
-      (c) =>
-        !needle ||
-        c.employeeName.toLowerCase().includes(needle) ||
-        c.handoff?.ticketId?.toLowerCase().includes(needle) ||
-        lastBy.get(c.id)?.text.toLowerCase().includes(needle),
-    )
-    .map((c) => ({ ...c, last: lastBy.get(c.id) ?? null }))
-  return { items, counts }
+  const items = sortQueue(
+    entries
+      .filter((c) => inTab(c, tab, analystId))
+      .filter(
+        (c) =>
+          !needle ||
+          c.employeeName.toLowerCase().includes(needle) ||
+          c.handoff?.ticketId?.toLowerCase().includes(needle) ||
+          c.last?.text.toLowerCase().includes(needle),
+      ),
+    analystId,
+  ).map((c) => ({ ...c, attention: needsAttention(c, analystId) }))
+  return { items, counts: tabCounts(entries, analystId) }
 }
 
 const ALLOWED: Record<'takeover' | 'release' | 'close', ConversationMode[]> = {

@@ -12,6 +12,7 @@ import {
   sendAnalystMessage,
 } from '@/app/console/actions'
 import { logout } from '@/app/login/actions'
+import type { ConsoleTab } from '@/server/console-queue'
 import { SystemLine } from '../chat/message'
 import type { ChatMessage } from '../chat/types'
 import { useLive, useTyping, useTypingSignal } from '../live'
@@ -19,15 +20,25 @@ import { initials, NexoMark } from '../logo'
 import { fmtDate, fmtTime, StatusBadge } from '../ticket-ui'
 import { StepLine, TraceDetails } from '../trace'
 
-type Filter = 'all' | 'waiting' | 'agent' | 'mine'
+type Filter = ConsoleTab
 type Item = ConsoleList['items'][number]
 
 const FILTERS: [Filter, string][] = [
   ['all', 'Todas'],
-  ['waiting', 'Para você'],
-  ['agent', 'Com o agent'],
+  ['waiting', 'Aguardando'],
   ['mine', 'Minhas'],
+  ['agent', 'Agent'],
+  ['closed', 'Encerradas'],
 ]
+
+/** "há 12 min", "há 1 h 05 min": how long someone has been waiting for a person. */
+function waited(since: string | null, now: number): string {
+  if (!since) return ''
+  const min = Math.max(0, Math.floor((now - new Date(since).getTime()) / 60_000))
+  if (min < 1) return 'agora'
+  if (min < 60) return `há ${min} min`
+  return `há ${Math.floor(min / 60)} h ${String(min % 60).padStart(2, '0')} min`
+}
 
 const REASON: Record<string, string> = {
   user_request: 'pediu um analista',
@@ -36,15 +47,16 @@ const REASON: Record<string, string> = {
   low_confidence: 'agent sem segurança',
 }
 
-function statusLine(c: Item, meId: string): [string, string] {
+function statusLine(c: Item, meId: string, now: number): [string, string] {
   if (c.mode === 'waiting_analyst') {
+    const wait = `Aguardando ${waited(c.waitingSince, now)}`
     if (c.handoff?.reason === 'low_confidence')
       return [
-        `Agent pediu ajuda · confiança ${Math.round((c.handoff.confidence ?? 0) * 100)}%`,
+        `${wait} · agent pediu ajuda (${Math.round((c.handoff.confidence ?? 0) * 100)}%)`,
         'text-violet-text',
       ]
     return [
-      `Transferida · ${c.handoff?.ticketId ?? REASON[c.handoff?.reason ?? ''] ?? ''}`,
+      `${wait} · ${c.handoff?.ticketId ?? REASON[c.handoff?.reason ?? ''] ?? ''}`,
       'text-warning-text',
     ]
   }
@@ -68,6 +80,12 @@ export function ConsoleView({
   me: { id: string; name: string; team: 'N1' | 'N2' | null }
 }) {
   const [filter, setFilter] = useState<Filter>('all')
+  // Wait times tick without a refetch.
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 30_000)
+    return () => clearInterval(id)
+  }, [])
   const [q, setQ] = useState('')
   const [list, setList] = useState<ConsoleList | null>(null)
   const [selected, setSelected] = useState<string | null>(null)
@@ -176,7 +194,7 @@ export function ConsoleView({
               className="flex-1 bg-transparent outline-none placeholder:text-ink-3"
             />
           </label>
-          <div className="flex gap-1" role="tablist">
+          <div className="-mx-1 flex overflow-x-auto px-1 pb-1" role="tablist">
             {FILTERS.map(([key, label]) => (
               <button
                 key={key}
@@ -184,14 +202,14 @@ export function ConsoleView({
                 role="tab"
                 aria-selected={filter === key}
                 onClick={() => setFilter(key)}
-                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[13px] font-medium whitespace-nowrap ${filter === key ? 'bg-ink text-white' : 'text-ink-2 hover:bg-desk'}`}
+                className={`inline-flex shrink-0 items-center gap-1 rounded-full px-1.5 py-1 text-[12.5px] font-medium whitespace-nowrap ${filter === key ? 'bg-ink text-white' : 'text-ink-2 hover:bg-desk'}`}
               >
                 {label}
-                {key !== 'all' && (
-                  <span className={`text-xs ${filter === key ? 'text-white/70' : 'text-ink-3'}`}>
-                    {list?.counts[key] ?? 0}
-                  </span>
-                )}
+                <span
+                  className={`text-xs ${filter === key ? 'text-white/70' : key === 'waiting' && list?.counts.waiting ? 'font-semibold text-warning-text' : 'text-ink-3'}`}
+                >
+                  {list?.counts[key] ?? 0}
+                </span>
               </button>
             ))}
           </div>
@@ -206,32 +224,55 @@ export function ConsoleView({
             <li className="p-8 text-center text-[13.5px] text-ink-3">Nenhuma conversa aqui.</li>
           )}
           {list?.items.map((c) => {
-            const [line, tone] = statusLine(c, me.id)
+            const [line, tone] = statusLine(c, me.id, now)
+            // Needs a person: styled like an unread chat (bold, accent bar, unread count).
+            const hot = c.attention && selected !== c.id
             return (
               <li key={c.id}>
                 <button
                   type="button"
                   onClick={() => setSelected(c.id)}
-                  className={`flex w-full gap-3 px-5 py-3 text-left ${selected === c.id ? 'bg-desk' : 'hover:bg-desk/60'}`}
+                  aria-label={
+                    c.attention ? `${c.employeeName}, precisa de atendimento` : c.employeeName
+                  }
+                  className={`flex w-full gap-3 px-5 py-3 text-left ${selected === c.id ? 'bg-desk' : hot ? 'bg-primary-soft shadow-[inset_3px_0_0_var(--color-cta)] hover:bg-desk/60' : 'hover:bg-desk/60'}`}
                 >
                   <span className="grid size-10 shrink-0 place-items-center rounded-full bg-primary-soft text-[13px] font-semibold text-primary-text">
                     {initials(c.employeeName)}
                   </span>
                   <span className="min-w-0 flex-1">
                     <span className="flex justify-between gap-2">
-                      <span className="truncate text-[14px] font-semibold">{c.employeeName}</span>
-                      <span className="shrink-0 text-xs text-ink-3">
+                      <span
+                        className={`truncate text-[14px] ${c.attention ? 'font-bold' : 'font-semibold'}`}
+                      >
+                        {c.employeeName}
+                      </span>
+                      <span
+                        className={`shrink-0 text-xs ${c.attention ? 'font-semibold text-cta' : 'text-ink-3'}`}
+                      >
                         {when(String(c.updatedAt))}
                       </span>
                     </span>
-                    <span className="block truncate text-[13px] text-ink-2">
-                      {typing[c.id] ? (
-                        <span className="text-success-text">digitando…</span>
-                      ) : (
-                        <>
-                          {c.last?.role === 'agent' && 'Nexo: '}
-                          {c.last?.text ?? '—'}
-                        </>
+                    <span className="flex items-center justify-between gap-2">
+                      <span
+                        className={`block truncate text-[13px] ${c.attention ? 'font-medium text-ink' : 'text-ink-2'}`}
+                      >
+                        {typing[c.id] ? (
+                          <span className="text-success-text">digitando…</span>
+                        ) : (
+                          <>
+                            {c.last?.role === 'agent' && 'Nexo: '}
+                            {c.last?.text ?? '—'}
+                          </>
+                        )}
+                      </span>
+                      {c.attention && c.unread > 0 && (
+                        <span
+                          className="grid h-5 min-w-5 shrink-0 place-items-center rounded-full bg-cta px-1.5 text-[11px] font-bold text-white"
+                          title={`${c.unread} mensagem(ns) sem resposta`}
+                        >
+                          {c.unread}
+                        </span>
                       )}
                     </span>
                     <span className={`block truncate text-xs font-medium ${tone}`}>{line}</span>
