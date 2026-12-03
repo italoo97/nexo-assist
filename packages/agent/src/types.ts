@@ -112,6 +112,8 @@ export type Pending =
   | { kind: 'confirm_comment'; ticketId: string; text: string }
   | { kind: 'confirm_reopen'; ticketId: string; text: string }
   | { kind: 'offer_transfer'; ticketId: string; reason: HandoffReason }
+  /** The agent already asked the employee to rephrase once. */
+  | { kind: 'clarifying' }
 
 export interface QuickReply {
   label: string

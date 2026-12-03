@@ -102,9 +102,15 @@ export function decide(i: DecideInput): Decided {
 
   if (action) return out({ action: 'clarify' }, 'Opção sem contexto ativo') // stale button
 
-  const gate = handoffDecision({ userAsked: false, confidence: u.confidence })
-  if (gate && u.intent !== 'greeting')
-    return transfer(i, gate.reason, RULE.lowConfidence, u.ticketId)
+  // Not sure what the employee wants: ask to rephrase once, then hand off (Anexo A).
+  const lowConfidence = handoffDecision({ userAsked: false, confidence: u.confidence }) !== null
+  if (u.intent === 'unclear' || (lowConfidence && u.intent !== 'greeting')) {
+    return pending?.kind === 'clarifying'
+      ? transfer(i, 'low_confidence', RULE.lowConfidence, u.ticketId)
+      : out({ action: 'clarify' }, 'Sem segurança sobre o pedido: pedir para reformular uma vez', {
+          kind: 'clarifying',
+        })
+  }
 
   switch (u.intent) {
     case 'out_of_scope':
@@ -125,7 +131,7 @@ export function decide(i: DecideInput): Decided {
         ? newIssue(i, u.issue)
         : out({ action: 'clarify' }, 'Faltam detalhes do problema')
     default:
-      return out({ action: 'clarify' }, 'Intenção não reconhecida')
+      return out({ action: 'clarify' }, 'Intenção não reconhecida', { kind: 'clarifying' })
   }
 }
 
@@ -189,6 +195,8 @@ function continuePending(i: DecideInput, p: Pending, action: UserAction | null):
         : null
     case 'confirm_reopen':
       return yes ? out({ action: 'reopen', ticketId: p.ticketId, text: p.text }, RULE.reopen) : null
+    case 'clarifying':
+      return null
     case 'offer_transfer':
       if (yes) return transfer(i, p.reason, RULE.overdue, p.ticketId)
       if (action?.kind === 'add_info')

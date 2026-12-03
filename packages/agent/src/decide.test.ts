@@ -202,11 +202,18 @@ describe('transfer and scope', () => {
     })
   })
 
-  it('transfers when the model is not confident', () => {
-    expect(run(u({ intent: 'new_issue', issue: vpn, confidence: 0.41 })).decision).toMatchObject({
+  it('asks to rephrase once when not confident, then transfers', () => {
+    const s1 = run(u({ intent: 'new_issue', issue: vpn, confidence: 0.41 }))
+    expect(s1.decision).toEqual({ action: 'clarify' })
+    expect(run(u({ intent: 'unclear', confidence: 0.3 }), s1.pending).decision).toMatchObject({
       action: 'transfer',
       reason: 'low_confidence',
     })
+  })
+
+  it('handles a clear message normally after the rephrase request', () => {
+    const s1 = run(u({ intent: 'unclear', confidence: 0.3 }))
+    expect(run(u({ intent: 'ticket_status' }), s1.pending).decision.action).toBe('select_ticket')
   })
 
   it('redirects non-IT subjects', () => {

@@ -238,7 +238,7 @@ const cases: Case[] = [
     intent: ['question', 'new_issue'],
     action: ['answer_kb', 'ask'],
   },
-  { name: 'Mensagem sem sentido', message: 'asdkjh qwe', action: ['clarify', 'transfer'] },
+  { name: 'Mensagem sem sentido', message: 'asdkjh qwe', action: ['clarify'] },
   {
     name: 'Prazo hoje vira prioridade alta',
     message: 'Só eu estou sem impressora e preciso imprimir um contrato hoje às 15h',
