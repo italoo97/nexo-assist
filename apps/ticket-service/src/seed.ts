@@ -1,4 +1,4 @@
-import { eq, ne } from 'drizzle-orm'
+import { eq } from 'drizzle-orm'
 import type { Db } from './db/client'
 import { articles, employees, tickets, ticketUpdates } from './db/schema'
 import type { Embeddings } from './embeddings'
@@ -255,25 +255,12 @@ function sampleTickets(now: Date): NewTicket[] {
   ]
 }
 
-export async function seedIfEmpty(
-  db: Db,
-  { embed, model }: Embeddings,
-  now = new Date(),
-): Promise<boolean> {
+/** Employees and tickets only: no external calls, so the service can open its port right after. */
+export async function seedIfEmpty(db: Db, now = new Date()): Promise<boolean> {
   if ((await db.select({ id: employees.id }).from(employees).limit(1)).length > 0) return false
-  const embedded = await Promise.all(
-    ARTICLES.map(async ([id, title, body]) => ({
-      id,
-      title,
-      body,
-      embedding: await embed(`${title}. ${body}`, 'passage'),
-      embeddingModel: model,
-    })),
-  )
   const rows = sampleTickets(now)
   await db.transaction(async (tx) => {
     await tx.insert(employees).values(EMPLOYEES)
-    await tx.insert(articles).values(embedded)
     await tx.insert(tickets).values(rows)
     await tx.insert(ticketUpdates).values(
       rows.map((r) => ({
@@ -288,12 +275,30 @@ export async function seedIfEmpty(
   return true
 }
 
-/** Re-embeds the help center when the configured model changed (e.g. local dev data moved to Gemini). */
-export async function reembedIfModelChanged(db: Db, { embed, model }: Embeddings): Promise<number> {
-  const stale = await db.select().from(articles).where(ne(articles.embeddingModel, model))
-  for (const a of stale) {
-    const embedding = await embed(`${a.title}. ${a.body}`, 'passage')
-    await db.update(articles).set({ embedding, embeddingModel: model }).where(eq(articles.id, a.id))
+/**
+ * Indexes the help center: embeds missing articles and re-embeds those produced by another
+ * model (vectors from different models are not comparable). Idempotent and resumable:
+ * each article is saved as soon as it is embedded, so a retry continues where it stopped.
+ */
+export async function syncHelpCenter(db: Db, { embed, model }: Embeddings) {
+  const existing = new Map(
+    (await db.select({ id: articles.id, model: articles.embeddingModel }).from(articles)).map(
+      (a) => [a.id, a.model],
+    ),
+  )
+  let added = 0
+  let updated = 0
+  for (const [id, title, body] of ARTICLES) {
+    const current = existing.get(id)
+    if (current === model) continue
+    const embedding = await embed(`${title}. ${body}`, 'passage')
+    if (current === undefined) {
+      await db.insert(articles).values({ id, title, body, embedding, embeddingModel: model })
+      added++
+    } else {
+      await db.update(articles).set({ embedding, embeddingModel: model }).where(eq(articles.id, id))
+      updated++
+    }
   }
-  return stale.length
+  return { added, updated }
 }

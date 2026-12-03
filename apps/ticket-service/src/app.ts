@@ -10,6 +10,8 @@ import type { Embeddings } from './embeddings'
 export interface AppDeps {
   db: Db
   embeddings: Embeddings
+  /** Extra fields for /health (e.g. help-center indexing state). */
+  health?: () => Record<string, unknown>
   serviceToken: string
   /** Chance that a request starts a short outage (simulates the flaky legacy system). */
   failureRate?: number
@@ -31,6 +33,7 @@ const notFound = () => new HTTPException(404, { message: 'Chamado não encontrad
 export function createApp({
   db,
   embeddings,
+  health = () => ({}),
   serviceToken,
   failureRate = 0,
   outageMs = 3000,
@@ -45,7 +48,7 @@ export function createApp({
     return c.json({ error: 'Erro interno' }, 500)
   })
 
-  app.get('/health', (c) => c.json({ ok: true }))
+  app.get('/health', (c) => c.json({ ok: true, ...health() }))
 
   // Legacy system: every now and then it is down for a few seconds.
   app.use('*', async (c, next) => {

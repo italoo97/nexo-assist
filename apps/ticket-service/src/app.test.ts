@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, it, vi } from 'vitest'
 import { createApp } from './app'
 import { openDb } from './db/client'
 import type { Embed, Embeddings } from './embeddings'
-import { reembedIfModelChanged, seedIfEmpty } from './seed'
+import { seedIfEmpty, syncHelpCenter } from './seed'
 
 // Deterministic bag-of-words embedding: keeps tests offline and fast.
 const fakeEmbed: Embed = async (text) => {
@@ -42,7 +42,8 @@ const draft = {
 
 beforeAll(async () => {
   const db = await openDb({ dataDir: undefined })
-  await seedIfEmpty(db, embeddings)
+  await seedIfEmpty(db)
+  await syncHelpCenter(db, embeddings)
   app = createApp({ db, embeddings, serviceToken: TOKEN })
 })
 
@@ -103,12 +104,28 @@ describe('ticket-service', () => {
     expect(hits[0]?.id).toBe('kb-vpn-809')
   })
 
-  it('re-embeds the help center once when the embedding model changes', async () => {
+  it('indexes the help center once, and re-embeds it when the model changes', async () => {
     const db = await openDb({ dataDir: undefined })
-    await seedIfEmpty(db, embeddings)
-    const other = { ...embeddings, model: 'other-model' }
-    expect(await reembedIfModelChanged(db, other)).toBe(9)
-    expect(await reembedIfModelChanged(db, other)).toBe(0)
+    expect(await syncHelpCenter(db, embeddings)).toEqual({ added: 9, updated: 0 })
+    expect(await syncHelpCenter(db, embeddings)).toEqual({ added: 0, updated: 0 })
+    expect(await syncHelpCenter(db, { ...embeddings, model: 'other-model' })).toEqual({
+      added: 0,
+      updated: 9,
+    })
+  })
+
+  it('resumes indexing after a provider failure without redoing finished articles', async () => {
+    const db = await openDb({ dataDir: undefined })
+    let calls = 0
+    const flaky = {
+      ...embeddings,
+      embed: async (t: string, k: 'query' | 'passage') => {
+        if (++calls === 4) throw new Error('503 high demand')
+        return fakeEmbed(t, k)
+      },
+    }
+    await expect(syncHelpCenter(db, flaky)).rejects.toThrow('503')
+    expect(await syncHelpCenter(db, flaky)).toEqual({ added: 6, updated: 0 })
   })
 
   it('simulates legacy outages that end on their own', async () => {

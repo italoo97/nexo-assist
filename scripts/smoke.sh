@@ -23,11 +23,15 @@ expect() { # expect <description> <expected> <actual>
 }
 
 wait_for http://localhost:4000/health
-wait_for http://localhost:3000/login
+wait_for http://localhost:3000/api/health
+# The service opens its port first and indexes the help center in the background.
+for _ in $(seq 1 120); do curl -s http://localhost:4000/health | grep -q '"helpCenter":"ready"' && break; sleep 2; done
 
 AUTH=(-H "authorization: Bearer $TICKET_SERVICE_TOKEN")
 status() { curl -s -o /dev/null -w '%{http_code}' "$@"; }
 
+expect "web: health check answers"             200 "$(status http://localhost:3000/api/health)"
+expect "tickets: help center indexed"          ready "$(curl -s http://localhost:4000/health | node -p 'JSON.parse(require("fs").readFileSync(0)).helpCenter')"
 expect "web: login page renders"                200 "$(status http://localhost:3000/login)"
 expect "web: chat API rejects anonymous calls"  401 "$(status -X POST -H 'content-type: application/json' -d '{"text":"oi"}' http://localhost:3000/api/chat)"
 expect "web: chat page redirects to login"      307 "$(status http://localhost:3000/)"
