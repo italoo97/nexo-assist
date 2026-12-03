@@ -62,7 +62,7 @@ const run = (
     action,
     understanding,
     tickets,
-    articles: [{ id: 'kb-vpn-809', title: 'VPN 809', body: '...', score: 0.9 }],
+    articles: [{ id: 'kb-vpn-809', title: 'VPN 809', body: '...', score: 0.9, relevant: true }],
   } satisfies DecideInput)
 
 describe('opening a ticket (Tela 2)', () => {

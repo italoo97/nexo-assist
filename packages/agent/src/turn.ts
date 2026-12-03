@@ -167,15 +167,11 @@ const loadContext = createStep({
         : Promise.resolve([]),
     ])
     s.tickets = tickets.status === 'fulfilled' ? tickets.value : []
-    // ponytail: fixed similarity floor tuned on the sample articles; the model still judges applicability.
-    s.articles =
-      articles.status === 'fulfilled' ? articles.value.filter((a) => a.score >= KB_MIN_SCORE) : []
+    s.articles = articles.status === 'fulfilled' ? articles.value.filter((a) => a.relevant) : []
     s.serviceDown = tickets.status === 'rejected'
     return s
   },
 })
-
-export const KB_MIN_SCORE = 0.86
 
 const BUTTON: Omit<Understanding, 'caseSummary'> = {
   intent: 'unclear',

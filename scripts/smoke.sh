@@ -8,7 +8,7 @@ export SESSION_SECRET="$(openssl rand -hex 32)"
 export TICKET_SERVICE_URL="http://localhost:4000"
 export LEGACY_FAILURE_RATE=0
 # Exercise the local embedding model; set (even empty) vars win over the .env file.
-export HF_TOKEN="" ANTHROPIC_API_KEY="" OPENROUTER_API_KEY=""
+export EMBEDDINGS=local HF_TOKEN="" GOOGLE_API_KEY="" ANTHROPIC_API_KEY="" OPENROUTER_API_KEY=""
 export TICKET_PGLITE_DIR="$(mktemp -d)/tickets" WEB_PGLITE_DIR="$(mktemp -d)/web"
 LOG="$(mktemp)"
 

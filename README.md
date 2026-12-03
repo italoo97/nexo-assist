@@ -69,7 +69,7 @@ flowchart LR
 
 Cada mensagem passa por um workflow Mastra de 5 passos. Cada passo vira uma linha no trace, transmitida ao vivo por SSE:
 
-1. **Contexto (código).** Busca os chamados do funcionário e os artigos da central de ajuda mais parecidos com a mensagem (pgvector, score ≥ 0,86). O `employeeId` vem da sessão, nunca do modelo.
+1. **Contexto (código).** Busca os chamados do funcionário e os artigos da central de ajuda mais parecidos com a mensagem (pgvector; o ticket-service marca como relevantes os que passam do limiar do modelo de embeddings). O `employeeId` vem da sessão, nunca do modelo.
 2. **Entender (LLM, saída estruturada).** Uma única chamada recebe a mensagem, o histórico recente, os chamados do funcionário, os artigos candidatos e o estado da conversa. Devolve `intent`, entidades (chamado citado ou duplicado, artigo aplicável, tipo, categoria, afetados, urgência), `confidence`, `reason` e um resumo para o analista. É o modelo que lê as condições do artigo: "erro 809 só vale para Windows 10" não resolve o caso de quem usa Windows 11. **Cliques em opções rápidas pulam esse passo**, porque já chegam estruturados (custo zero e sem ambiguidade).
 3. **Decidir (código, `decide.ts`).** Função pura que aplica o Anexo A sobre o entendimento e o estado:
    - pediu analista → transfere (mesmo no meio de outro fluxo);
@@ -118,13 +118,13 @@ O **eval de decisões** (`.github/workflows/eval.yml`) roda sob demanda, porque 
    1. `nvidia/nemotron-3-ultra-550b-a55b:free`: entre os gratuitos testados, o que mais se aproximou do Haiku nesta tarefa (25/25 no eval);
    2. `nvidia/nemotron-3.5-lightning:free`;
    3. `baidu/ernie-5.5-flash-preview:free`.
-2. Hugging Face (`huggingface/openai/gpt-oss-120b`, com o mesmo `HF_TOKEN` dos embeddings): **outra cota, independente do OpenRouter**, descontada dos créditos mensais da conta.
+2. Gemini Flash (`google/gemini-flash-latest`, plano gratuito do Google AI Studio): **outra cota, independente do OpenRouter**, com a mesma `GOOGLE_API_KEY` dos embeddings do deploy.
 
 O Mastra tenta o principal e passa para o próximo modelo em limite de uso, erro 5xx ou timeout (`model: [{ model, maxRetries }]`). O trace de cada resposta mostra **qual modelo respondeu de fato**. Testei o mecanismo com dois provedores falsos compatíveis com a API da OpenAI: o primeiro devolvendo 429 e o segundo respondendo, tanto em `generate` quanto em `stream`.
 
 **Detalhe importante:** a Mastra não troca de modelo em erro de autenticação (401). Por isso `modelChain()` monta a cadeia só com os modelos cuja chave de provedor está configurada: sem `ANTHROPIC_API_KEY`, o app roda direto nos gratuitos, sem quebrar. A cadeia é configurável por `NEXO_MODEL` e `NEXO_FALLBACK_MODELS`.
 
-Limites: o OpenRouter limita os modelos `:free` por dia e **por chave, somando todos eles**, e a Hugging Face tem um crédito mensal pequeno no plano gratuito. Os fallbacks cobrem picos e quedas, não volume. O volume fica com o Haiku.
+Limites: o OpenRouter limita os modelos `:free` por dia e **por chave, somando todos eles**, e o Gemini tem limites por minuto e por dia no plano gratuito. Os fallbacks cobrem picos e quedas, não volume. O volume fica com o Haiku.
 
 **Custo por conversa.** São no máximo 2 chamadas por mensagem livre: entendimento (~1,9 mil tokens de entrada) e resposta. Cliques em opções usam 1 chamada. A busca na central de ajuda usa embeddings locais (`intfloat/multilingual-e5-small`), sem custo por chamada. O prompt leva só a lista compacta dos chamados, os artigos recuperados e as últimas 6 mensagens, não o histórico inteiro.
 
@@ -142,9 +142,9 @@ Limites: o OpenRouter limita os modelos `:free` por dia e **por chave, somando t
 O `render.yaml` cria o ticket-service, o web e um Postgres gratuitos:
 
 1. Render → **New → Blueprint** → escolha este repositório.
-2. Informe `HF_TOKEN` (nos dois serviços: embeddings no ticket-service e último fallback de LLM no web), `ANTHROPIC_API_KEY` e `OPENROUTER_API_KEY` e, depois que o ticket-service subir, `TICKET_SERVICE_URL` (a URL pública dele). `TICKET_SERVICE_TOKEN` e `SESSION_SECRET` são gerados pelo Render.
+2. Informe `GOOGLE_API_KEY` (nos dois serviços: embeddings no ticket-service e último fallback de LLM no web), `ANTHROPIC_API_KEY` e `OPENROUTER_API_KEY` e, depois que o ticket-service subir, `TICKET_SERVICE_URL` (a URL pública dele). `TICKET_SERVICE_TOKEN` e `SESSION_SECRET` são gerados pelo Render.
 
-**Memória (512 MB no plano gratuito).** O modelo de embeddings local ocupa ~700 MB, então no deploy o mesmo `intfloat/multilingual-e5-small` roda pela Inference API da Hugging Face (`HF_TOKEN`). Os vetores são do mesmo modelo, e a biblioteca local nem é carregada. Medido: web ≈ 130 MB (≈ 300 MB com o Mastra carregado) e ticket-service ≈ 170 MB. Os serviços sobem com `node` direto, sem `pnpm` em runtime.
+**Memória (512 MB no plano gratuito).** O modelo de embeddings local ocupa ~700 MB, então no deploy a busca usa os **embeddings do Gemini** (`EMBEDDINGS=gemini`, 384 dimensões, plano gratuito), e a biblioteca local nem é carregada. Cada provedor tem a sua escala de similaridade, por isso o limiar de relevância fica no ticket-service, junto do modelo. Cada vetor guarda o modelo que o gerou: se o provedor mudar, os artigos são reprocessados no boot, em vez de comparar vetores incompatíveis. Medido: web ≈ 130 MB (≈ 300 MB com o Mastra carregado) e ticket-service ≈ 170 MB. Os serviços sobem com `node` direto, sem `pnpm` em runtime.
 
 **Proteção contra abuso e custo:** limite de 20 mensagens a cada 10 min por pessoa e 40 por IP, teto diário global (`DAILY_TURN_LIMIT`), 30 mensagens por sessão e 10 tentativas de login por minuto por IP. No plano gratuito do Render os serviços hibernam: a primeira requisição depois de um tempo parado demora para acordar.
 

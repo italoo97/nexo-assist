@@ -1,6 +1,6 @@
 import { index, pgSequence, pgTable, serial, text, timestamp, vector } from 'drizzle-orm/pg-core'
 
-export const EMBEDDING_DIMENSIONS = 384 // multilingual-e5-small
+export const EMBEDDING_DIMENSIONS = 384 // e5-small natively; Gemini is asked for 384 too
 
 export const employees = pgTable('employees', {
   id: text('id').primaryKey(),
@@ -68,6 +68,8 @@ export const articles = pgTable(
     title: text('title').notNull(),
     body: text('body').notNull(),
     embedding: vector('embedding', { dimensions: EMBEDDING_DIMENSIONS }).notNull(),
+    /** Model that produced `embedding`; a different model means re-embedding. */
+    embeddingModel: text('embedding_model').notNull().default('intfloat/multilingual-e5-small'),
   },
   (t) => [index('articles_embedding_idx').using('hnsw', t.embedding.op('vector_cosine_ops'))],
 )

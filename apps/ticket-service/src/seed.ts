@@ -1,6 +1,7 @@
+import { eq, ne } from 'drizzle-orm'
 import type { Db } from './db/client'
 import { articles, employees, tickets, ticketUpdates } from './db/schema'
-import type { Embed } from './embeddings'
+import type { Embeddings } from './embeddings'
 
 type NewTicket = typeof tickets.$inferInsert
 
@@ -254,7 +255,11 @@ function sampleTickets(now: Date): NewTicket[] {
   ]
 }
 
-export async function seedIfEmpty(db: Db, embed: Embed, now = new Date()): Promise<boolean> {
+export async function seedIfEmpty(
+  db: Db,
+  { embed, model }: Embeddings,
+  now = new Date(),
+): Promise<boolean> {
   if ((await db.select({ id: employees.id }).from(employees).limit(1)).length > 0) return false
   const embedded = await Promise.all(
     ARTICLES.map(async ([id, title, body]) => ({
@@ -262,6 +267,7 @@ export async function seedIfEmpty(db: Db, embed: Embed, now = new Date()): Promi
       title,
       body,
       embedding: await embed(`${title}. ${body}`, 'passage'),
+      embeddingModel: model,
     })),
   )
   const rows = sampleTickets(now)
@@ -280,4 +286,14 @@ export async function seedIfEmpty(db: Db, embed: Embed, now = new Date()): Promi
     )
   })
   return true
+}
+
+/** Re-embeds the help center when the configured model changed (e.g. local dev data moved to Gemini). */
+export async function reembedIfModelChanged(db: Db, { embed, model }: Embeddings): Promise<number> {
+  const stale = await db.select().from(articles).where(ne(articles.embeddingModel, model))
+  for (const a of stale) {
+    const embedding = await embed(`${a.title}. ${a.body}`, 'passage')
+    await db.update(articles).set({ embedding, embeddingModel: model }).where(eq(articles.id, a.id))
+  }
+  return stale.length
 }

@@ -1,8 +1,8 @@
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 import { createApp } from './app'
 import { openDb } from './db/client'
-import type { Embed } from './embeddings'
-import { seedIfEmpty } from './seed'
+import type { Embed, Embeddings } from './embeddings'
+import { reembedIfModelChanged, seedIfEmpty } from './seed'
 
 // Deterministic bag-of-words embedding: keeps tests offline and fast.
 const fakeEmbed: Embed = async (text) => {
@@ -16,6 +16,7 @@ const fakeEmbed: Embed = async (text) => {
   return v.map((x) => x / norm)
 }
 
+const embeddings: Embeddings = { model: 'fake-bow', minScore: 0.3, embed: fakeEmbed }
 const TOKEN = 'test-token'
 let app: ReturnType<typeof createApp>
 
@@ -41,8 +42,8 @@ const draft = {
 
 beforeAll(async () => {
   const db = await openDb({ dataDir: undefined })
-  await seedIfEmpty(db, fakeEmbed)
-  app = createApp({ db, embed: fakeEmbed, serviceToken: TOKEN })
+  await seedIfEmpty(db, embeddings)
+  app = createApp({ db, embeddings, serviceToken: TOKEN })
 })
 
 describe('ticket-service', () => {
@@ -102,11 +103,19 @@ describe('ticket-service', () => {
     expect(hits[0]?.id).toBe('kb-vpn-809')
   })
 
+  it('re-embeds the help center once when the embedding model changes', async () => {
+    const db = await openDb({ dataDir: undefined })
+    await seedIfEmpty(db, embeddings)
+    const other = { ...embeddings, model: 'other-model' }
+    expect(await reembedIfModelChanged(db, other)).toBe(9)
+    expect(await reembedIfModelChanged(db, other)).toBe(0)
+  })
+
   it('simulates legacy outages that end on their own', async () => {
     const db = await openDb({ dataDir: undefined })
     const flaky = createApp({
       db,
-      embed: fakeEmbed,
+      embeddings,
       serviceToken: TOKEN,
       failureRate: 0.5,
       outageMs: 50,

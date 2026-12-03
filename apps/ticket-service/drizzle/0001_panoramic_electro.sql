@@ -1,0 +1,1 @@
+ALTER TABLE "articles" ADD COLUMN "embedding_model" text DEFAULT 'intfloat/multilingual-e5-small' NOT NULL;

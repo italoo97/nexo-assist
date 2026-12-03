@@ -1,8 +1,8 @@
 import { serve } from '@hono/node-server'
 import { createApp } from './app'
 import { openDb } from './db/client'
-import { embed } from './embeddings'
-import { seedIfEmpty } from './seed'
+import { embeddingsFromEnv } from './embeddings'
+import { reembedIfModelChanged, seedIfEmpty } from './seed'
 
 const serviceToken = process.env.TICKET_SERVICE_TOKEN
 if (!serviceToken) throw new Error('TICKET_SERVICE_TOKEN is required')
@@ -11,11 +11,15 @@ const db = await openDb({
   url: process.env.TICKET_DATABASE_URL,
   dataDir: process.env.TICKET_PGLITE_DIR ?? './data/tickets',
 })
-if (await seedIfEmpty(db, embed)) console.log('[ticket-service] seeded sample data')
+const embeddings = embeddingsFromEnv()
+if (await seedIfEmpty(db, embeddings)) console.log('[ticket-service] seeded sample data')
+const reembedded = await reembedIfModelChanged(db, embeddings)
+if (reembedded)
+  console.log(`[ticket-service] re-embedded ${reembedded} articles with ${embeddings.model}`)
 
 const app = createApp({
   db,
-  embed,
+  embeddings,
   serviceToken,
   failureRate: Number(process.env.LEGACY_FAILURE_RATE ?? 0.05),
   outageMs: Number(process.env.LEGACY_OUTAGE_MS ?? 3000),

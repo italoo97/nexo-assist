@@ -5,11 +5,11 @@ import { HTTPException } from 'hono/http-exception'
 import { z } from 'zod'
 import type { Db } from './db/client'
 import { articles, employees, incSeq, reqSeq, tickets, ticketUpdates } from './db/schema'
-import type { Embed } from './embeddings'
+import type { Embeddings } from './embeddings'
 
 export interface AppDeps {
   db: Db
-  embed: Embed
+  embeddings: Embeddings
   serviceToken: string
   /** Chance that a request starts a short outage (simulates the flaky legacy system). */
   failureRate?: number
@@ -30,7 +30,7 @@ const notFound = () => new HTTPException(404, { message: 'Chamado não encontrad
 
 export function createApp({
   db,
-  embed,
+  embeddings,
   serviceToken,
   failureRate = 0,
   outageMs = 3000,
@@ -215,13 +215,20 @@ export function createApp({
       }),
       c.req.query(),
     )
-    const similarity = sql<number>`1 - (${cosineDistance(articles.embedding, await embed(q, 'query'))})`
+    const similarity = sql<number>`1 - (${cosineDistance(articles.embedding, await embeddings.embed(q, 'query'))})`
     const rows = await db
       .select({ id: articles.id, title: articles.title, body: articles.body, score: similarity })
       .from(articles)
       .orderBy(desc(similarity))
       .limit(limit)
-    return c.json(rows.map((r) => ({ ...r, score: Number(r.score) })))
+    // The service owns the relevance cut: each embedding model has its own score scale.
+    return c.json(
+      rows.map((r) => ({
+        ...r,
+        score: Number(r.score),
+        relevant: Number(r.score) >= embeddings.minScore,
+      })),
+    )
   })
 
   return app

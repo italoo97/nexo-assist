@@ -8,6 +8,13 @@
       "when": 1796259449825,
       "tag": "0000_needy_power_man",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1796267256293,
+      "tag": "0001_panoramic_electro",
+      "breakpoints": true
     }
   ]
 }

@@ -2,15 +2,19 @@ import { describe, expect, it } from 'vitest'
 import { DEFAULT_FALLBACKS, DEFAULT_PRIMARY, modelChain } from './agents'
 
 describe('model chain', () => {
-  it('orders the chain Haiku, then OpenRouter, then Hugging Face', () => {
-    const chain = modelChain({ ANTHROPIC_API_KEY: 'a', OPENROUTER_API_KEY: 'o', HF_TOKEN: 'h' })
+  it('orders the chain Haiku, then OpenRouter, then Gemini', () => {
+    const chain = modelChain({
+      ANTHROPIC_API_KEY: 'a',
+      OPENROUTER_API_KEY: 'o',
+      GOOGLE_API_KEY: 'g',
+    })
     expect(chain).toEqual([DEFAULT_PRIMARY, ...DEFAULT_FALLBACKS])
     expect(chain.map((m) => m.split('/')[0])).toEqual([
       'anthropic',
       'openrouter',
       'openrouter',
       'openrouter',
-      'huggingface',
+      'google',
     ])
   })
 
@@ -18,7 +22,7 @@ describe('model chain', () => {
     const openrouterOnly = DEFAULT_FALLBACKS.filter((m) => m.startsWith('openrouter/'))
     expect(modelChain({ OPENROUTER_API_KEY: 'o' })).toEqual(openrouterOnly)
     expect(modelChain({ ANTHROPIC_API_KEY: 'a' })).toEqual([DEFAULT_PRIMARY])
-    expect(modelChain({ HF_TOKEN: 'h' })).toEqual(['huggingface/openai/gpt-oss-120b'])
+    expect(modelChain({ GOOGLE_API_KEY: 'g' })).toEqual(['google/gemini-flash-latest'])
   })
 
   it('honours NEXO_MODEL and NEXO_FALLBACK_MODELS without duplicates', () => {

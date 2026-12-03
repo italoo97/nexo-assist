@@ -20,6 +20,8 @@ export interface Article {
   title: string
   body: string
   score: number
+  /** Above the service's threshold for the embedding model in use. */
+  relevant: boolean
 }
 
 export class TicketServiceError extends Error {

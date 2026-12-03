@@ -44,7 +44,13 @@ const tickets = [
   t('INC-20150', 'Senha do SAP bloqueada', 'access', 'resolved', 4, 4),
   t('INC-19410', 'Troca de senha da rede', 'access', 'resolved', 145, 145),
 ]
-const a = (id: string, title: string, body: string): Article => ({ id, title, body, score: 0.9 })
+const a = (id: string, title: string, body: string): Article => ({
+  id,
+  title,
+  body,
+  score: 0.9,
+  relevant: true,
+})
 const articles = [
   a(
     'kb-vpn-809',
