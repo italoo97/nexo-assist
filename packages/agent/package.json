@@ -1,0 +1,22 @@
+{
+  "name": "@nexo/agent",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p .",
+    "eval": "tsx --env-file-if-exists=../../.env evals/run.ts"
+  },
+  "dependencies": {
+    "@mastra/core": "^1.87.0",
+    "@nexo/domain": "workspace:*",
+    "@nexo/ticket-client": "workspace:*",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^22",
+    "tsx": "^4.23.15"
+  }
+}
