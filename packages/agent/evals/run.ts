@@ -345,3 +345,10 @@ ${rows.join('\n')}
 `
 writeFileSync(new URL('./report.md', import.meta.url), report)
 console.log(`\naction ${actionOk}/${n} · intent ${intentOk}/${n} · avg ${Math.round(ms / n)} ms`)
+
+// Quality gate: a prompt or policy change that drops accuracy fails the run.
+const min = Number(process.env.EVAL_MIN_ACCURACY ?? 0.9)
+if (actionOk / n < min) {
+  console.error(`accuracy ${(actionOk / n).toFixed(2)} below the ${min} gate`)
+  process.exitCode = 1
+}

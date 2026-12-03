@@ -1,5 +1,7 @@
 # Nexo Assist
 
+[![CI](https://github.com/italoo97/nexo-assist/actions/workflows/ci.yml/badge.svg)](https://github.com/italoo97/nexo-assist/actions/workflows/ci.yml)
+
 Agent de atendimento do service desk de TI da Nexo. O funcionário descreve o problema num chat; o agent consulta os chamados dele, busca na central de ajuda, abre ou atualiza chamados e chama um analista quando precisa. Do outro lado, o analista atende pelo console.
 
 **Princípio do projeto: o modelo entende, o código decide.** O LLM interpreta a mensagem; todas as regras do service desk (Anexo A) estão em código TypeScript puro e testado. Cada resposta mostra o que o agent entendeu, o que fez, com que confiança e qual regra decidiu.
@@ -93,6 +95,19 @@ Cada mensagem passa por um workflow Mastra de 5 passos. Cada passo vira uma linh
   Resultado com o Nemotron 3 Ultra, o primeiro fallback (02/12/2026): **25/25 ações corretas e 25/25 intenções**. O relatório é gerado em `packages/agent/evals/report.md`.
 - **Testes do ticket-service** com PGlite em memória: privacidade (404 para chamado de outro funcionário), token obrigatório, idempotência, reabertura e quedas simuladas que terminam sozinhas.
 - **Teste ponta a ponta manual** das 5 telas. Ele encontrou e corrigiu dois bugs reais: retries que prolongavam a queda simulada e o banco embutido corrompido por falta de shutdown gracioso.
+
+## CI
+
+O GitHub Actions roda em todo push e PR (`.github/workflows/ci.yml`):
+
+- **Qualidade:** lint (Biome), typecheck estrito dos 5 pacotes e os testes (Vitest).
+- **Build e boot:** build de produção do Next e `scripts/smoke.sh`, que sobe os dois serviços em modo produção e confere que funcionam juntos. Não precisa de chave de LLM. Verifica:
+  - o seed e a busca semântica com o modelo local (o erro 809 encontra o artigo certo);
+  - a privacidade: chamado de outro funcionário dá 404 e o analista consegue ler;
+  - token obrigatório no ticket-service;
+  - rotas do web protegidas (401 ou redirect para o login).
+
+O **eval de decisões** (`.github/workflows/eval.yml`) roda sob demanda, porque gasta cota do modelo. Ele publica o relatório no resumo do job e **falha se a acurácia ficar abaixo de 90%** (`EVAL_MIN_ACCURACY`). No Render, `autoDeployTrigger: checksPass` faz o deploy só depois que o CI passa.
 
 ## Modelo
 

@@ -9,6 +9,7 @@ services:
     name: nexo-ticket-service
     runtime: node
     plan: free
+    autoDeployTrigger: checksPass # deploy only after CI is green
     buildCommand: corepack enable && pnpm install --frozen-lockfile
     # node directly: pnpm/corepack at runtime cost memory and download pnpm on every restart
     startCommand: cd apps/ticket-service && node --import tsx src/server.ts
@@ -28,6 +29,7 @@ services:
     name: nexo-web
     runtime: node
     plan: free
+    autoDeployTrigger: checksPass # deploy only after CI is green
     buildCommand: corepack enable && pnpm install --frozen-lockfile && pnpm --filter @nexo/web build
     startCommand: cd apps/web && node_modules/.bin/next start --port $PORT
     healthCheckPath: /login
