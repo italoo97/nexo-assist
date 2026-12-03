@@ -33,3 +33,22 @@ export function withLock<T>(key: string, fn: () => Promise<T>): Promise<T> {
   )
   return next
 }
+
+const windows = new Map<string, { count: number; resetAt: number }>()
+/**
+ * Fixed-window limiter. Returns false once `key` used `limit` hits in the window.
+ * ponytail: in-memory, single instance; move to Redis/Upstash when running more than one.
+ */
+export function allow(key: string, limit: number, windowMs: number): boolean {
+  const now = Date.now()
+  const w = windows.get(key)
+  if (!w || w.resetAt <= now) {
+    windows.set(key, { count: 1, resetAt: now + windowMs })
+    return true
+  }
+  w.count++
+  return w.count <= limit
+}
+
+export const clientIp = (req: Request) =>
+  req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || 'local'

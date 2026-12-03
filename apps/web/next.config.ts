@@ -12,9 +12,7 @@ const config: NextConfig = {
   // Native / WASM packages stay in node_modules instead of being bundled.
   serverExternalPackages: ['@electric-sql/pglite', '@mastra/core', 'pg'],
   turbopack: { root: resolve(import.meta.dirname, '../..') },
-  output: 'standalone',
   agentRules: false,
-  outputFileTracingRoot: resolve(import.meta.dirname, '../..'),
 }
 
 export default config

@@ -20,7 +20,7 @@ const app = createApp({
   failureRate: Number(process.env.LEGACY_FAILURE_RATE ?? 0.05),
   outageMs: Number(process.env.LEGACY_OUTAGE_MS ?? 3000),
 })
-const port = Number(process.env.TICKET_SERVICE_PORT ?? 4000)
+const port = Number(process.env.PORT ?? process.env.TICKET_SERVICE_PORT ?? 4000)
 const server = serve({ fetch: app.fetch, port }, () =>
   console.log(`[ticket-service] http://localhost:${port}`),
 )

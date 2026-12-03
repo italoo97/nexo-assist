@@ -58,7 +58,8 @@ export function createApp({
 
   // Only our backend talks to this service; the employee's identity comes from its session.
   app.use('*', async (c, next) => {
-    if (c.req.header('authorization') !== `Bearer ${serviceToken}`) throw new HTTPException(401)
+    if (c.req.header('authorization') !== `Bearer ${serviceToken}`)
+      throw new HTTPException(401, { message: 'Não autorizado' })
     await next()
   })
 

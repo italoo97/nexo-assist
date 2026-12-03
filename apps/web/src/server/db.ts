@@ -16,13 +16,13 @@ async function open(): Promise<Db> {
   const url = process.env.DATABASE_URL
   if (url) {
     const db = drizzlePg(url, { schema })
-    await migratePg(db, { migrationsFolder })
+    await migratePg(db, { migrationsFolder, migrationsTable: '__web_migrations' })
     return db as unknown as Db
   }
   const dataDir = process.env.WEB_PGLITE_DIR ?? './data/web'
   mkdirSync(dataDir, { recursive: true })
   const db = drizzleLite(new PGlite({ dataDir }), { schema })
-  await migrateLite(db, { migrationsFolder })
+  await migrateLite(db, { migrationsFolder, migrationsTable: '__web_migrations' })
   return db as unknown as Db
 }
 

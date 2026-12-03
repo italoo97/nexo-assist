@@ -8,7 +8,7 @@ import {
   startConversation,
   updateConversation,
 } from '@/server/conversations'
-import { agents, ticketClient, withLock } from '@/server/services'
+import { agents, allow, clientIp, ticketClient, withLock } from '@/server/services'
 import { getSession } from '@/server/session'
 
 export const runtime = 'nodejs'
@@ -34,6 +34,24 @@ export async function POST(req: Request) {
   const parsed = Body.safeParse(await req.json().catch(() => null))
   if (!parsed.success) return Response.json({ error: 'Mensagem inválida' }, { status: 400 })
   const { text, action } = parsed.data
+
+  // Public demo: cap model spend per person, per IP and per day (DAILY_TURN_LIMIT).
+  const daily = Number(process.env.DAILY_TURN_LIMIT ?? 1000)
+  if (
+    !allow(`turns:${session.id}`, 20, 10 * 60_000) ||
+    !allow(`ip:${clientIp(req)}`, 40, 10 * 60_000)
+  ) {
+    return Response.json(
+      { error: 'Muitas mensagens em pouco tempo. Aguarde alguns minutos.' },
+      { status: 429 },
+    )
+  }
+  if (!allow('turns:global', daily, 24 * 3_600_000)) {
+    return Response.json(
+      { error: 'O limite diário da demonstração foi atingido. Volte amanhã.' },
+      { status: 429 },
+    )
+  }
 
   const conv = (await activeConversation(session.id)) ?? (await startConversation(session))
   if (conv.employeeMessages >= MESSAGE_LIMIT) {

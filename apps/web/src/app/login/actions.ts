@@ -1,9 +1,10 @@
 'use server'
 
 import { TicketServiceError } from '@nexo/ticket-client'
+import { headers } from 'next/headers'
 import { redirect } from 'next/navigation'
 import { z } from 'zod'
-import { ticketClient } from '@/server/services'
+import { allow, ticketClient } from '@/server/services'
 import { clearSession, setSession } from '@/server/session'
 
 const Form = z.object({
@@ -20,8 +21,11 @@ export type LoginState = { error: string | null; email: string }
 
 /** Demo auth: any password is accepted for employees in the sample data (PRD, Tela 1). */
 export async function login(_: LoginState, form: FormData): Promise<LoginState> {
-  const parsed = Form.safeParse(Object.fromEntries(form))
   const email = String(form.get('email') ?? '')
+  const ip = (await headers()).get('x-forwarded-for')?.split(',')[0]?.trim() || 'local'
+  if (!allow(`login:${ip}`, 10, 60_000))
+    return { error: 'Muitas tentativas. Aguarde um minuto.', email }
+  const parsed = Form.safeParse(Object.fromEntries(form))
   if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? 'Dados inválidos', email }
   let target: string
   try {
