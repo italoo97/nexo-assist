@@ -4,7 +4,8 @@ import { UNDERSTAND_INSTRUCTIONS } from './understand'
 
 /**
  * Claude Haiku first. On rate limits, 5xx or timeouts: free OpenRouter models, then
- * Gemini Flash (Google AI Studio free tier: a quota independent from OpenRouter's).
+ * Gemini (Google AI Studio free tier: a quota independent from OpenRouter's). Two Gemini
+ * models, because a single one can be "experiencing high demand" (503) for minutes.
  */
 export const DEFAULT_PRIMARY = 'anthropic/claude-haiku-5-5'
 export const DEFAULT_FALLBACKS = [
@@ -12,6 +13,7 @@ export const DEFAULT_FALLBACKS = [
   'openrouter/nvidia/nemotron-3.5-lightning:free',
   'openrouter/baidu/ernie-5.5-flash-preview:free',
   'google/gemini-flash-latest',
+  'google/gemini-flash-lite-latest',
 ]
 
 const KEY_FOR_PROVIDER: Record<string, string> = {
@@ -38,23 +40,34 @@ export function modelChain(env: Record<string, string | undefined> = process.env
   return chain
 }
 
+/**
+ * One Mastra Agent per (role, model), created on first use. The fallback across models is
+ * ours (see fallback.ts): per-model timeout, circuit breaker and a trace of every switch.
+ */
 export function createAgents(chain = modelChain()) {
-  // One retry per model for transient errors; a rate limit moves on to the next model.
-  const model = chain.map((m) => ({ model: m, maxRetries: 1 }))
-  return {
-    chain,
-    understander: new Agent({
-      id: 'nexo-understand',
-      name: 'Nexo Assist · entendimento',
-      instructions: UNDERSTAND_INSTRUCTIONS,
-      model,
-    }),
-    responder: new Agent({
-      id: 'nexo-respond',
-      name: 'Nexo Assist · resposta',
-      instructions: RESPOND_INSTRUCTIONS,
-      model,
-    }),
+  const cache = new Map<string, Agent>()
+  const agentFor = (role: 'understand' | 'respond', model: string): Agent => {
+    const key = `${role}:${model}`
+    let agent = cache.get(key)
+    if (!agent) {
+      agent =
+        role === 'understand'
+          ? new Agent({
+              id: 'nexo-understand',
+              name: 'Nexo Assist · entendimento',
+              instructions: UNDERSTAND_INSTRUCTIONS,
+              model,
+            })
+          : new Agent({
+              id: 'nexo-respond',
+              name: 'Nexo Assist · resposta',
+              instructions: RESPOND_INSTRUCTIONS,
+              model,
+            })
+      cache.set(key, agent)
+    }
+    return agent
   }
+  return { chain, agentFor }
 }
 export type NexoAgents = ReturnType<typeof createAgents>

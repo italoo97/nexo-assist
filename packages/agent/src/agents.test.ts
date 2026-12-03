@@ -15,6 +15,7 @@ describe('model chain', () => {
       'openrouter',
       'openrouter',
       'google',
+      'google',
     ])
   })
 
@@ -22,7 +23,10 @@ describe('model chain', () => {
     const openrouterOnly = DEFAULT_FALLBACKS.filter((m) => m.startsWith('openrouter/'))
     expect(modelChain({ OPENROUTER_API_KEY: 'o' })).toEqual(openrouterOnly)
     expect(modelChain({ ANTHROPIC_API_KEY: 'a' })).toEqual([DEFAULT_PRIMARY])
-    expect(modelChain({ GOOGLE_API_KEY: 'g' })).toEqual(['google/gemini-flash-latest'])
+    expect(modelChain({ GOOGLE_API_KEY: 'g' })).toEqual([
+      'google/gemini-flash-latest',
+      'google/gemini-flash-lite-latest',
+    ])
   })
 
   it('honours NEXO_MODEL and NEXO_FALLBACK_MODELS without duplicates', () => {

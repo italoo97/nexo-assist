@@ -1,6 +1,7 @@
-import type { Agent } from '@mastra/core/agent'
 import type { Ticket } from '@nexo/domain'
 import type { Article } from '@nexo/ticket-client'
+import type { NexoAgents } from './agents'
+import { withFallback } from './fallback'
 import { ticketLine } from './format'
 import { type Pending, Understanding } from './types'
 
@@ -64,14 +65,26 @@ ${history}
 """${c.message}"""`
 }
 
-export async function understand(agent: Agent, c: UnderstandContext) {
-  const result = await agent.generate(buildUnderstandPrompt(c), {
-    // 'auto': native JSON mode when the model supports it, prompt injection otherwise.
-    structuredOutput: { schema: Understanding, jsonPromptInjection: 'auto' },
-  })
-  return {
-    understanding: Understanding.parse(result.object),
-    usage: result.usage,
-    modelId: result.response?.modelId,
-  }
+export async function understand(
+  agents: NexoAgents,
+  c: UnderstandContext,
+  onFail?: (model: string, error: unknown) => void,
+) {
+  const prompt = buildUnderstandPrompt(c)
+  const { value, model } = await withFallback(
+    agents.chain,
+    async (m, abortSignal) => {
+      const result = await agents.agentFor('understand', m).generate(prompt, {
+        // 'auto': native JSON mode when the model supports it, prompt injection otherwise.
+        structuredOutput: { schema: Understanding, jsonPromptInjection: 'auto' },
+        abortSignal,
+      })
+      // Mastra resolves (empty) instead of rejecting when aborted: surface it as the timeout it is.
+      if (abortSignal.aborted) throw abortSignal.reason
+      // Parsed inside the attempt: a model that returns invalid JSON falls through to the next.
+      return { understanding: Understanding.parse(result.object), usage: result.usage }
+    },
+    { timeoutMs: 20_000, ...(onFail ? { onFail } : {}) },
+  )
+  return { ...value, modelId: model }
 }

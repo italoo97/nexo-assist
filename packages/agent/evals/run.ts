@@ -298,7 +298,7 @@ let ms = 0
 for (const c of cases) {
   const t0 = Date.now()
   try {
-    const { understanding: u, usage } = await understand(agents.understander, {
+    const { understanding: u, usage } = await understand(agents, {
       now,
       employeeName: 'Ana Souza',
       history: c.history ?? [],

@@ -200,15 +200,19 @@ const understandStep = createStep({
       'understand',
       'entendeu o pedido',
       () =>
-        understand(r.deps.agents.understander, {
-          now: s.now,
-          employeeName: s.input.employee.name,
-          history: s.input.history.slice(-6),
-          tickets: s.tickets,
-          articles: s.articles,
-          pending: s.input.pending,
-          message: s.input.message,
-        }),
+        understand(
+          r.deps.agents,
+          {
+            now: s.now,
+            employeeName: s.input.employee.name,
+            history: s.input.history.slice(-6),
+            tickets: s.tickets,
+            articles: s.articles,
+            pending: s.input.pending,
+            message: s.input.message,
+          },
+          modelFailed(r),
+        ),
       ({ understanding: u }) => `${u.intent} · confiança ${Math.round(u.confidence * 100)}%`,
     )
     addUsage(s, usage)
@@ -420,8 +424,11 @@ Decisão: ${JSON.stringify(d.decision)}
 Regra aplicada: ${d.rule}
 Fatos: ${JSON.stringify(s.facts)}
 Botões exibidos: ${d.quickReplies.map((q) => q.label).join(' | ') || 'nenhum'}`
-    const { text, usage, modelId } = await respond(r.deps.agents.responder, brief, (delta) =>
-      r.emit({ type: 'text', delta }),
+    const { text, usage, modelId } = await respond(
+      r.deps.agents,
+      brief,
+      (delta) => r.emit({ type: 'text', delta }),
+      modelFailed(r),
     )
     addUsage(s, usage)
     if (modelId) s.models.add(modelId)
@@ -536,6 +543,24 @@ export async function* runTurn(input: TurnInput, deps: TurnDeps): AsyncGenerator
 }
 
 // ---------- helpers ----------
+
+/** A model failed and the next one takes over: shown in the trace so a slow turn explains itself. */
+const modelFailed = (r: Runtime) => (model: string, error: unknown) => {
+  const status = (error as { statusCode?: number }).statusCode
+  const why = status
+    ? `HTTP ${status}`
+    : (error as Error).name === 'TimeoutError'
+      ? 'sem resposta a tempo'
+      : (error as Error).message
+  const step: TraceStep = {
+    id: `fallback-${r.state.steps.length}`,
+    label: `${model.split('/').pop()} indisponível, tentando o próximo modelo`,
+    status: 'error',
+    detail: why.slice(0, 160),
+  }
+  r.state.steps.push(step)
+  void r.emit({ type: 'step', step })
+}
 
 function decisionSteps(d: Decision): [string, string][] {
   switch (d.action) {

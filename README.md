@@ -118,11 +118,15 @@ O **eval de decisões** (`.github/workflows/eval.yml`) roda sob demanda, porque 
    1. `nvidia/nemotron-3-ultra-550b-a55b:free`: entre os gratuitos testados, o que mais se aproximou do Haiku nesta tarefa (25/25 no eval);
    2. `nvidia/nemotron-3.5-lightning:free`;
    3. `baidu/ernie-5.5-flash-preview:free`.
-2. Gemini Flash (`google/gemini-flash-latest`, plano gratuito do Google AI Studio): **outra cota, independente do OpenRouter**, com a mesma `GOOGLE_API_KEY` dos embeddings do deploy.
+2. Gemini (`google/gemini-flash-latest` e `google/gemini-flash-lite-latest`, plano gratuito do Google AI Studio): **outra cota, independente do OpenRouter**, com a mesma `GOOGLE_API_KEY` dos embeddings do deploy. São dois modelos porque um só pode passar minutos "com alta demanda" (503).
 
-O Mastra tenta o principal e passa para o próximo modelo em limite de uso, erro 5xx ou timeout (`model: [{ model, maxRetries }]`). O trace de cada resposta mostra **qual modelo respondeu de fato**. Testei o mecanismo com dois provedores falsos compatíveis com a API da OpenAI: o primeiro devolvendo 429 e o segundo respondendo, tanto em `generate` quanto em `stream`.
+O fallback é nosso (`packages/agent/src/fallback.ts`), e não o nativo do Mastra. O nativo não tem tempo máximo por modelo: em produção, um Gemini sobrecarregado segurou a mensagem por 5 minutos (o timeout padrão do Node) antes de devolver 503. Ele também não informa qual modelo falhou. O nosso:
+- dá **20 s para entender e 30 s para responder** a cada modelo e então passa para o próximo;
+- tem um **circuit breaker**: um modelo que falhou fica de fora por 1 min (sobrecarga ou timeout), 5 min (limite de uso) ou 1 h (chave inválida), em vez de ser tentado de novo a cada mensagem;
+- na resposta em streaming, só troca de modelo **antes do primeiro token**, para não duplicar texto;
+- registra **cada troca no trace** ("gemini-flash-latest indisponível, tentando o próximo modelo"), além do modelo que respondeu de fato.
 
-**Detalhe importante:** a Mastra não troca de modelo em erro de autenticação (401). Por isso `modelChain()` monta a cadeia só com os modelos cuja chave de provedor está configurada: sem `ANTHROPIC_API_KEY`, o app roda direto nos gratuitos, sem quebrar. A cadeia é configurável por `NEXO_MODEL` e `NEXO_FALLBACK_MODELS`.
+**Chaves ausentes:** `modelChain()` monta a cadeia só com os modelos cuja chave de provedor está configurada: sem `ANTHROPIC_API_KEY`, o app roda direto nos gratuitos, sem quebrar. A cadeia é configurável por `NEXO_MODEL` e `NEXO_FALLBACK_MODELS`.
 
 Limites: o OpenRouter limita os modelos `:free` por dia e **por chave, somando todos eles**, e o Gemini tem limites por minuto e por dia no plano gratuito. Os fallbacks cobrem picos e quedas, não volume. O volume fica com o Haiku.
 

@@ -1,4 +1,5 @@
-import type { Agent } from '@mastra/core/agent'
+import type { NexoAgents } from './agents'
+import { NoFallback, withFallback } from './fallback'
 
 export const RESPOND_INSTRUCTIONS = `Você é o Nexo Assist, o assistente do service desk de TI da Nexo. Você escreve a resposta ao funcionário.
 A decisão sobre o que fazer JÁ FOI TOMADA pelo sistema e vem em "Decisão" e "Fatos". Sua tarefa é só comunicá-la.
@@ -14,12 +15,31 @@ Regras:
 - transfer: diga para qual time foi encaminhado e o prazo de contato.
 - service_unavailable / action_failed: explique que o sistema de chamados está instável e peça para tentar de novo em instantes; nada foi perdido.`
 
-export async function respond(agent: Agent, brief: string, onDelta: (d: string) => Promise<void>) {
-  const stream = await agent.stream(brief)
-  let text = ''
-  for await (const delta of stream.textStream) {
-    text += delta
-    await onDelta(delta)
-  }
-  return { text: text.trim(), usage: await stream.usage, modelId: (await stream.response)?.modelId }
+export async function respond(
+  agents: NexoAgents,
+  brief: string,
+  onDelta: (d: string) => Promise<void>,
+  onFail?: (model: string, error: unknown) => void,
+) {
+  const { value, model } = await withFallback(
+    agents.chain,
+    async (m, abortSignal) => {
+      const stream = await agents.agentFor('respond', m).stream(brief, { abortSignal })
+      let text = ''
+      try {
+        for await (const delta of stream.textStream) {
+          text += delta
+          await onDelta(delta)
+        }
+      } catch (e) {
+        // Text already reached the screen: another model would start over and duplicate it.
+        throw text ? new NoFallback(e) : e
+      }
+      if (abortSignal.aborted && !text) throw abortSignal.reason
+      if (!text.trim()) throw new Error('empty response') // some providers end the stream silently on error
+      return { text: text.trim(), usage: await stream.usage }
+    },
+    { timeoutMs: 30_000, ...(onFail ? { onFail } : {}) },
+  )
+  return { ...value, modelId: model }
 }
