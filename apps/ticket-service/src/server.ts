@@ -21,4 +21,17 @@ const app = createApp({
   outageMs: Number(process.env.LEGACY_OUTAGE_MS ?? 3000),
 })
 const port = Number(process.env.TICKET_SERVICE_PORT ?? 4000)
-serve({ fetch: app.fetch, port }, () => console.log(`[ticket-service] http://localhost:${port}`))
+const server = serve({ fetch: app.fetch, port }, () =>
+  console.log(`[ticket-service] http://localhost:${port}`),
+)
+
+// PGlite allows a single process per data dir: always close it, or a restart (tsx watch) finds it busy.
+const shutdown = () => {
+  server.close()
+  const client = (
+    db as unknown as { $client: { close?: () => Promise<void>; end?: () => Promise<void> } }
+  ).$client
+  void (client.close?.() ?? client.end?.())?.finally(() => process.exit(0))
+}
+process.once('SIGINT', shutdown)
+process.once('SIGTERM', shutdown)
