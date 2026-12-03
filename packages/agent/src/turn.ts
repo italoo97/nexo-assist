@@ -410,7 +410,17 @@ const respondStep = createStep({
     const d = s.decided as Decided
     // What was checked before deciding, so the reply can say it in half a sentence (prototype, Tela 2).
     const u = s.understood
-    if (u?.source === 'model') {
+    // Only for actions about a problem or a question: mentioning articles on an out-of-scope or
+    // status reply reads as nonsense ("the password article does not apply to your vacation").
+    const aboutAProblem = [
+      'ask',
+      'propose_draft',
+      'answer_kb',
+      'kb_miss',
+      'propose_comment',
+      'propose_reopen',
+    ]
+    if (u?.source === 'model' && aboutAProblem.includes(d.decision.action)) {
       s.facts.checked = {
         understood: u.reason,
         helpArticlesConsidered: s.articles.map((a) => a.title),
