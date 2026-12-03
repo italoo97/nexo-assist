@@ -21,5 +21,5 @@ export async function respond(agent: Agent, brief: string, onDelta: (d: string) 
     text += delta
     await onDelta(delta)
   }
-  return { text: text.trim(), usage: await stream.usage }
+  return { text: text.trim(), usage: await stream.usage, modelId: (await stream.response)?.modelId }
 }

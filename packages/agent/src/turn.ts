@@ -93,6 +93,8 @@ interface State {
   handoff: Handoff | null
   steps: TraceStep[]
   usage: TurnTrace['usage']
+  /** Models that actually answered this turn (fallbacks included). */
+  models: Set<string>
   reply?: string
 }
 
@@ -197,7 +199,7 @@ const understandStep = createStep({
       s.understood = { ...BUTTON, caseSummary: lastSummary(s.input), source: 'button' }
       return s
     }
-    const { understanding, usage } = await traced(
+    const { understanding, usage, modelId } = await traced(
       r,
       'understand',
       'entendeu o pedido',
@@ -214,6 +216,7 @@ const understandStep = createStep({
       ({ understanding: u }) => `${u.intent} · confiança ${Math.round(u.confidence * 100)}%`,
     )
     addUsage(s, usage)
+    if (modelId) s.models.add(modelId)
     s.understood = { ...understanding, source: 'model' }
     return s
   },
@@ -421,10 +424,11 @@ Decisão: ${JSON.stringify(d.decision)}
 Regra aplicada: ${d.rule}
 Fatos: ${JSON.stringify(s.facts)}
 Botões exibidos: ${d.quickReplies.map((q) => q.label).join(' | ') || 'nenhum'}`
-    const { text, usage } = await respond(r.deps.agents.responder, brief, (delta) =>
+    const { text, usage, modelId } = await respond(r.deps.agents.responder, brief, (delta) =>
       r.emit({ type: 'text', delta }),
     )
     addUsage(s, usage)
+    if (modelId) s.models.add(modelId)
     s.reply = text
     return s
   },
@@ -458,6 +462,7 @@ export async function* runTurn(input: TurnInput, deps: TurnDeps): AsyncGenerator
     handoff: null,
     steps: [],
     usage: { inputTokens: 0, outputTokens: 0 },
+    models: new Set(),
   }
   const runtime: Runtime = { deps, state, emit: push, client: undefined as unknown as TicketClient }
   let retries = 0
@@ -527,7 +532,7 @@ export async function* runTurn(input: TurnInput, deps: TurnDeps): AsyncGenerator
         decision: { action: d.decision.action, rule: d.rule },
         steps: state.steps,
         usage: state.usage,
-        model: deps.agents.model,
+        model: [...state.models].join(' · ') || deps.agents.chain[0] || '',
         latencyMs: Date.now() - t0,
       },
     },

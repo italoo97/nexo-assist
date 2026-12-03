@@ -10,7 +10,7 @@ Requisitos: Node 22+ e pnpm (`corepack enable`). Não precisa de Docker nem de b
 
 ```bash
 pnpm install
-cp .env.example .env      # preencha OPENROUTER_API_KEY, TICKET_SERVICE_TOKEN e SESSION_SECRET
+cp .env.example .env      # ANTHROPIC_API_KEY e/ou OPENROUTER_API_KEY, TICKET_SERVICE_TOKEN, SESSION_SECRET
 pnpm dev                  # ticket-service em :4000 e web em :3000
 ```
 
@@ -90,15 +90,24 @@ Cada mensagem passa por um workflow Mastra de 5 passos. Cada passo vira uma linh
 - **Política testada sem LLM.** `decide.test.ts` reproduz as Telas 2 e 3 e cada regra do Anexo A com o entendimento mockado: fluxo de abertura, duplicidade, reabertura, crítico → N2, vencido → oferta, privacidade, escopo, confiança baixa. Roda em milissegundos no `pnpm test`.
 - **Regras de domínio testadas.** SLA em horas úteis com casos de borda (sexta à noite, sábado, antes das 8h), matriz de prioridade e janela de reabertura.
 - **Eval com o modelo real** (`pnpm eval`, `packages/agent/evals`). São 25 frases com intenção e ação esperadas, incluindo armadilhas: 809 no Windows 11 × Windows 10, pedir o chamado de outra pessoa, férias e reembolso, "o notebook continua lento" (duplicado), "o SAP bloqueou de novo" (reabrir), equipe parada (crítico), compromisso hoje (alta), rascunho editado por texto, mensagem sem sentido. O eval é mais rígido que a produção, porque o modelo vê todos os artigos e não só os recuperados.
-  Resultado com o modelo atual (02/12/2026): **25/25 ações corretas e 25/25 intenções**. O relatório é gerado em `packages/agent/evals/report.md`.
+  Resultado com o Nemotron 3 Ultra, o primeiro fallback (02/12/2026): **25/25 ações corretas e 25/25 intenções**. O relatório é gerado em `packages/agent/evals/report.md`.
 - **Testes do ticket-service** com PGlite em memória: privacidade (404 para chamado de outro funcionário), token obrigatório, idempotência, reabertura e quedas simuladas que terminam sozinhas.
 - **Teste ponta a ponta manual** das 5 telas. Ele encontrou e corrigiu dois bugs reais: retries que prolongavam a queda simulada e o banco embutido corrompido por falta de shutdown gracioso.
 
 ## Modelo
 
-O projeto usa o **Nemotron 3 Ultra (NVIDIA), gratuito via OpenRouter**: `openrouter/nvidia/nemotron-3-ultra-550b-a55b:free`. Entre os modelos gratuitos testados, foi o que mais se aproximou da qualidade esperada do Claude Haiku nesta tarefa. Acertou os 25 casos do eval, incluindo os que exigem ler as condições de um artigo, e segue bem a saída estruturada. Comparei com Gemma 4 (que estava com limite de uso) e outros modelos gratuitos que respondiam ao formato.
+**Principal: Claude Haiku** (`anthropic/claude-haiku-5-5`). É rápido (respostas em ~1–2 s), bom em saída estruturada e barato, o que combina com a exigência de respostas rápidas e uso consciente do modelo.
 
-Trocar de modelo é só mudar `NEXO_MODEL`: o roteador de modelos do Mastra aceita qualquer provedor. Para produção, a recomendação é o **Claude Haiku** (`anthropic/claude-haiku-5-5` + `ANTHROPIC_API_KEY`), que tem latência bem menor e não tem limite diário.
+**Fallback automático para modelos gratuitos** (via OpenRouter), na ordem:
+1. `nvidia/nemotron-3-ultra-550b-a55b:free`: entre os gratuitos testados, o que mais se aproximou do Haiku nesta tarefa (25/25 no eval);
+2. `nvidia/nemotron-3.5-lightning:free`;
+3. `baidu/ernie-5.5-flash-preview:free`.
+
+O Mastra tenta o principal e passa para o próximo modelo em limite de uso, erro 5xx ou timeout (`model: [{ model, maxRetries }]`). O trace de cada resposta mostra **qual modelo respondeu de fato**. Testei o mecanismo com dois provedores falsos compatíveis com a API da OpenAI: o primeiro devolvendo 429 e o segundo respondendo, tanto em `generate` quanto em `stream`.
+
+**Detalhe importante:** a Mastra não troca de modelo em erro de autenticação (401). Por isso `modelChain()` monta a cadeia só com os modelos cuja chave de provedor está configurada: sem `ANTHROPIC_API_KEY`, o app roda direto nos gratuitos, sem quebrar. A cadeia é configurável por `NEXO_MODEL` e `NEXO_FALLBACK_MODELS`.
+
+Limite dos gratuitos: o OpenRouter limita os modelos `:free` por dia e **por chave, somando todos eles**, então os fallbacks gratuitos cobrem picos e quedas, não volume. O volume fica com o Haiku.
 
 **Custo por conversa.** São no máximo 2 chamadas por mensagem livre: entendimento (~1,9 mil tokens de entrada) e resposta. Cliques em opções usam 1 chamada. A busca na central de ajuda usa embeddings locais (`intfloat/multilingual-e5-small`), sem custo por chamada. O prompt leva só a lista compacta dos chamados, os artigos recuperados e as últimas 6 mensagens, não o histórico inteiro.
 
@@ -116,7 +125,7 @@ Trocar de modelo é só mudar `NEXO_MODEL`: o roteador de modelos do Mastra acei
 O `render.yaml` cria o ticket-service, o web e um Postgres gratuitos:
 
 1. Render → **New → Blueprint** → escolha este repositório.
-2. Informe `OPENROUTER_API_KEY` e, depois que o ticket-service subir, `TICKET_SERVICE_URL` (a URL pública dele). `TICKET_SERVICE_TOKEN` e `SESSION_SECRET` são gerados pelo Render.
+2. Informe `ANTHROPIC_API_KEY` e `OPENROUTER_API_KEY` (fallback) e, depois que o ticket-service subir, `TICKET_SERVICE_URL` (a URL pública dele). `TICKET_SERVICE_TOKEN` e `SESSION_SECRET` são gerados pelo Render.
 
 **Proteção contra abuso e custo:** limite de 20 mensagens a cada 10 min por pessoa e 40 por IP, teto diário global (`DAILY_TURN_LIMIT`), 30 mensagens por sessão e 10 tentativas de login por minuto por IP. No plano gratuito do Render os serviços hibernam: a primeira requisição depois de um tempo parado demora para acordar.
 
@@ -128,7 +137,7 @@ O `render.yaml` cria o ticket-service, o web e um Postgres gratuitos:
 | Workflow linear em vez de agent livre com tools | Menos chamadas, menor custo, trace claro, fácil de mudar ao vivo | Menos flexível para fluxos abertos |
 | Estado da conversa no nosso banco, não no workflow | O workflow fica sem estado e o reinício não perde nada | O estado pendente (`Pending`) é modelado à mão |
 | Busca antes do LLM | O modelo vê os artigos candidatos e decide se se aplicam numa só chamada | Busca roda em toda mensagem livre (local, ~20 ms) |
-| Modelo gratuito | Custo zero para a avaliação | Latência alta (~10 s por turno) e limite diário no OpenRouter; em produção, Haiku |
+| Haiku + fallback gratuito | Rápido no caminho normal e continua respondendo se o provedor principal limitar ou cair | Respostas do fallback são mais lentas (~10 s) e um pouco menos precisas; a troca custa alguns segundos |
 | PGlite no dev | `pnpm dev` sem Docker nem Postgres instalado | Um processo por diretório; exige shutdown limpo (implementado) |
 | Polling de 3 s no console e na espera por analista | Simples e suficiente para o volume do desafio | Em escala: SSE ou `LISTEN/NOTIFY` |
 | Rate limit e lock em memória | Uma instância no deploy | Com várias instâncias: Redis e lock de linha no banco |

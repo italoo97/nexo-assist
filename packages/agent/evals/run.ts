@@ -332,7 +332,7 @@ for (const c of cases) {
 const n = cases.length
 const report = `# Eval de decisões
 
-Modelo: \`${agents.model}\` · ${now.toISOString().slice(0, 10)}
+Modelos (em ordem de fallback): \`${agents.chain.join(' → ')}\` · ${now.toISOString().slice(0, 10)}
 
 - **Ação correta: ${actionOk}/${n} (${Math.round((actionOk / n) * 100)}%)**
 - Intenção correta: ${intentOk}/${n}

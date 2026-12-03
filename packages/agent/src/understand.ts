@@ -69,5 +69,9 @@ export async function understand(agent: Agent, c: UnderstandContext) {
     // 'auto': native JSON mode when the model supports it, prompt injection otherwise.
     structuredOutput: { schema: Understanding, jsonPromptInjection: 'auto' },
   })
-  return { understanding: Understanding.parse(result.object), usage: result.usage }
+  return {
+    understanding: Understanding.parse(result.object),
+    usage: result.usage,
+    modelId: result.response?.modelId,
+  }
 }

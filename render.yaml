@@ -36,8 +36,9 @@ services:
         sync: false
       - key: SESSION_SECRET
         generateValue: true
-      - key: NEXO_MODEL
-        value: openrouter/nvidia/nemotron-3-ultra-550b-a55b:free
+      # Haiku first, free OpenRouter models as fallbacks (see README > Modelo)
+      - key: ANTHROPIC_API_KEY
+        sync: false
       - key: OPENROUTER_API_KEY
         sync: false
       - key: DAILY_TURN_LIMIT
