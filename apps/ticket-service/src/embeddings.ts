@@ -2,7 +2,8 @@ import { type FeatureExtractionPipeline, pipeline } from '@huggingface/transform
 
 export type Embed = (text: string, kind: 'query' | 'passage') => Promise<number[]>
 
-// Local model: no API key, no per-call cost, good Portuguese coverage. Downloaded once (~120 MB).
+// intfloat/multilingual-e5-small, in its ONNX export (transformers.js runs ONNX, not PyTorch weights).
+// Local: no API key, no per-call cost, good Portuguese coverage. Downloaded once (~120 MB).
 const MODEL = 'Xenova/multilingual-e5-small'
 let extractor: Promise<FeatureExtractionPipeline> | undefined
 
