@@ -1,4 +1,4 @@
-import type { Priority, Ticket } from './ticket'
+import type { Priority, TicketStatus } from './ticket'
 import { isOpen } from './ticket'
 
 // ponytail: fixed UTC-3 (Brazil has had no DST since 2019) and no holiday calendar.
@@ -46,7 +46,7 @@ export function dueAt(priority: Priority, lastUpdate: Date): Date {
 }
 
 export function isOverdue(
-  t: Pick<Ticket, 'priority' | 'status' | 'updatedAt'>,
+  t: { priority: Priority; status: TicketStatus; updatedAt: string | Date },
   now: Date,
 ): boolean {
   return isOpen(t) && now > dueAt(t.priority, new Date(t.updatedAt))

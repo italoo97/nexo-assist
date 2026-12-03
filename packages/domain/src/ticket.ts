@@ -11,12 +11,14 @@ export const TicketStatus = z.enum([
   'closed',
 ])
 export const Affected = z.enum(['me', 'team', 'company'])
+export const SupportTeam = z.enum(['N1', 'N2'])
 
 export type TicketType = z.infer<typeof TicketType>
 export type Category = z.infer<typeof Category>
 export type Priority = z.infer<typeof Priority>
 export type TicketStatus = z.infer<typeof TicketStatus>
 export type Affected = z.infer<typeof Affected>
+export type SupportTeam = z.infer<typeof SupportTeam>
 
 export const Ticket = z.object({
   id: z.string(), // INC-20311 / REQ-10442
@@ -28,6 +30,7 @@ export const Ticket = z.object({
   affected: Affected,
   status: TicketStatus,
   requesterId: z.string(),
+  assignedTeam: SupportTeam.nullable(),
   createdAt: z.iso.datetime(),
   updatedAt: z.iso.datetime(), // SLA clock restarts on every update (Anexo A)
   resolvedAt: z.iso.datetime().nullable(),

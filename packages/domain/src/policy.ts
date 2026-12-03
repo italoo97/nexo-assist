@@ -1,10 +1,13 @@
-import type { Priority, Ticket } from './ticket'
+import type { Priority, TicketStatus } from './ticket'
 
 export const REOPEN_WINDOW_DAYS = 7
 /** Below this, the agent does not act on its own reading of the message. */
 export const CONFIDENCE_THRESHOLD = 0.6
 
-export function canReopen(t: Pick<Ticket, 'status' | 'resolvedAt'>, now: Date): boolean {
+export function canReopen(
+  t: { status: TicketStatus; resolvedAt: string | Date | null },
+  now: Date,
+): boolean {
   if (t.status !== 'resolved' || !t.resolvedAt) return false
   return now.getTime() - new Date(t.resolvedAt).getTime() <= REOPEN_WINDOW_DAYS * 86_400_000
 }
