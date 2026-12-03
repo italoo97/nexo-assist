@@ -1,4 +1,4 @@
-import { beforeAll, describe, expect, it } from 'vitest'
+import { beforeAll, describe, expect, it, vi } from 'vitest'
 import { createApp } from './app'
 import { openDb } from './db/client'
 import type { Embed } from './embeddings'
@@ -102,9 +102,20 @@ describe('ticket-service', () => {
     expect(hits[0]?.id).toBe('kb-vpn-809')
   })
 
-  it('simulates legacy outages', async () => {
+  it('simulates legacy outages that end on their own', async () => {
     const db = await openDb({ dataDir: undefined })
-    const flaky = createApp({ db, embed: fakeEmbed, serviceToken: TOKEN, failureRate: 1 })
-    expect((await flaky.request('/tickets')).status).toBe(503)
+    const flaky = createApp({
+      db,
+      embed: fakeEmbed,
+      serviceToken: TOKEN,
+      failureRate: 0.5,
+      outageMs: 50,
+    })
+    const random = vi.spyOn(Math, 'random').mockReturnValueOnce(0).mockReturnValue(0.99)
+    expect((await flaky.request('/tickets')).status).toBe(503) // outage starts
+    expect((await flaky.request('/tickets')).status).toBe(503) // retries inside it don't extend it
+    await new Promise((r) => setTimeout(r, 60))
+    expect((await flaky.request('/tickets')).status).toBe(401) // back up (no token in this call)
+    random.mockRestore()
   })
 })

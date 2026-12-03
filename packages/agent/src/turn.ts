@@ -462,16 +462,16 @@ export async function* runTurn(input: TurnInput, deps: TurnDeps): AsyncGenerator
   const runtime: Runtime = { deps, state, emit: push, client: undefined as unknown as TicketClient }
   let retries = 0
   runtime.client = deps.makeClient({
-    onRetry: (attempt) =>
-      void push({
-        type: 'step',
-        step: {
-          id: `retry-${++retries}`,
-          label: 'sistema de chamados instável, tentando de novo',
-          status: 'done',
-          detail: `tentativa ${attempt + 1}`,
-        },
-      }),
+    onRetry: (attempt) => {
+      const step: TraceStep = {
+        id: `retry-${++retries}`,
+        label: 'sistema de chamados instável, tentando de novo',
+        status: 'done',
+        detail: `tentativa ${attempt + 1}`,
+      }
+      state.steps.push(step) // kept in the saved trace, not only streamed
+      void push({ type: 'step', step })
+    },
   })
 
   const rc = new RequestContext()

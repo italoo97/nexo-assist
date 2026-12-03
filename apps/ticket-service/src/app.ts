@@ -50,10 +50,9 @@ export function createApp({
   // Legacy system: every now and then it is down for a few seconds.
   app.use('*', async (c, next) => {
     const t = Date.now()
-    if (t < downUntil || Math.random() < failureRate) {
-      downUntil = Math.max(downUntil, t + outageMs)
-      return c.json({ error: 'Sistema de chamados indisponível' }, 503)
-    }
+    // A new outage starts by chance; requests during it fail without extending it.
+    if (t >= downUntil && Math.random() < failureRate) downUntil = t + outageMs
+    if (t < downUntil) return c.json({ error: 'Sistema de chamados indisponível' }, 503)
     await next()
   })
 
