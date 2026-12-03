@@ -1,6 +1,7 @@
 'use client'
 
 import { ArrowUp, Headset, Loader2, RotateCcw } from 'lucide-react'
+import { useRouter } from 'next/navigation'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { startNewConversation } from '@/app/(employee)/actions'
 import { AgentBody, SystemLine } from './message'
@@ -79,6 +80,12 @@ export function ChatView({ initial, firstName }: Props) {
   const atLimit = count >= initial.limit
   const endRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
+
+  const router = useRouter()
+  // The top bar's status badge is server-rendered: refresh it when the conversation changes hands.
+  useEffect(() => {
+    if (mode !== initial.mode) router.refresh()
+  }, [mode, initial.mode, router])
 
   const refresh = useCallback(async () => {
     const res = await fetch('/api/conversation', { cache: 'no-store' })

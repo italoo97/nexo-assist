@@ -155,7 +155,7 @@ export function ConsoleView({
               className="flex-1 bg-transparent outline-none placeholder:text-ink-3"
             />
           </label>
-          <div className="flex gap-1.5" role="tablist">
+          <div className="flex gap-1" role="tablist">
             {FILTERS.map(([key, label]) => (
               <button
                 key={key}
@@ -163,7 +163,7 @@ export function ConsoleView({
                 role="tab"
                 aria-selected={filter === key}
                 onClick={() => setFilter(key)}
-                className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[13px] font-medium ${filter === key ? 'bg-ink text-white' : 'text-ink-2 hover:bg-desk'}`}
+                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[13px] font-medium whitespace-nowrap ${filter === key ? 'bg-ink text-white' : 'text-ink-2 hover:bg-desk'}`}
               >
                 {label}
                 {key !== 'all' && (
